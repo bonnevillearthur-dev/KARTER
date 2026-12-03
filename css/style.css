@@ -1,0 +1,290 @@
+/* =====================================================================
+   KARTER — feuille de style
+   ---------------------------------------------------------------------
+   Toutes les couleurs sont rangées dans des "variables CSS" (les lignes
+   qui commencent par --). Pour changer une couleur partout dans l'appli,
+   il suffit de la modifier ici, une seule fois.
+   ===================================================================== */
+:root {
+  --fond: #0E0D14;          /* fond principal, presque noir */
+  --surface: #15131C;       /* barres et panneaux */
+  --surface-2: #1E1B29;     /* boutons, cartes */
+  --ligne: #2A2636;         /* traits de séparation */
+  --ligne-2: #2E2A3B;       /* contours des boutons */
+  --texte: #ECE9F5;         /* texte principal */
+  --texte-doux: #A39DB5;    /* texte secondaire, petits libellés */
+  --violet: #A78BFA;        /* couleur néon principale */
+  --violet-clair: #C4B5FD;
+  --violet-fort: #7C3AED;   /* fond des boutons importants */
+  --violet-sombre: #2A2145; /* fond d'un élément sélectionné */
+  --rouge: #D9363E;         /* enregistrement */
+  --vert: #5CD6A5;          /* tout va bien */
+  --jaune: #F5C35C;         /* attention */
+  --alerte: #FF5C6A;        /* son qui sature */
+
+  --largeur-entete-piste: 200px; /* colonne des noms de pistes */
+  --hauteur-panneau: 300px;      /* hauteur du panneau du bas */
+}
+
+* { box-sizing: border-box; }
+
+/* Un élément avec l'attribut "hidden" doit TOUJOURS être caché,
+   même si une autre règle lui donne display: flex. */
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+}
+
+button { font-family: inherit; cursor: pointer; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Contour visible quand on navigue au clavier (Tab) : important pour l'accessibilité */
+:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------------------------------------------------------------------
+   L'écran unique : une grille CSS de 3 lignes et 2 colonnes.
+     ligne 1 : la barre de transport (sur toute la largeur)
+     ligne 2 : navigateur | timeline
+     ligne 3 : le panneau à onglets (sur toute la largeur)
+   --------------------------------------------------------------------- */
+.app {
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  grid-template-rows: auto 1fr var(--hauteur-panneau);
+  grid-template-areas:
+    "transport transport"
+    "nav       timeline"
+    "panneau   panneau";
+}
+/* Navigateur replié : sa colonne passe à 0 */
+.app.nav-replie { grid-template-columns: 0 1fr; }
+.app.nav-replie .navigateur { display: none; }
+
+/* ============ 1. BARRE DE TRANSPORT ============ */
+.transport {
+  grid-area: transport;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--ligne);
+}
+.logo {
+  font-family: 'Space Grotesk', sans-serif; font-weight: 700;
+  font-size: 22px; letter-spacing: 3px; color: var(--violet-clair);
+  margin-right: 8px;
+}
+.groupe { display: flex; gap: 6px; align-items: center; }
+.espace { flex: 1; }
+
+.btn-icone {
+  width: 44px; height: 44px; border-radius: 10px;
+  border: 1px solid var(--ligne-2); background: var(--surface-2); color: var(--texte);
+  display: flex; align-items: center; justify-content: center;
+}
+.btn-icone:hover:not(:disabled) { border-color: var(--violet); }
+.btn-icone.actif { background: var(--violet-sombre); border-color: var(--violet-fort); color: var(--violet-clair); }
+
+.btn-rec {
+  height: 44px; padding: 0 20px 0 16px; border-radius: 22px; border: none;
+  background: var(--rouge); color: #fff; font-weight: 700; font-size: 14px; letter-spacing: 1px;
+  display: flex; align-items: center; gap: 8px;
+  box-shadow: 0 0 0 3px rgba(217, 54, 62, 0.25);
+}
+.btn-rec .pastille { width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+
+.btn-principal {
+  height: 44px; padding: 0 18px; border-radius: 10px; border: none;
+  background: var(--violet-fort); color: #fff; font-weight: 600; font-size: 14px;
+  display: flex; align-items: center; gap: 8px;
+}
+.btn-principal:hover { filter: brightness(1.15); }
+
+.compteur {
+  padding: 2px 14px; background: var(--fond);
+  border: 1px solid var(--ligne); border-radius: 8px; min-width: 150px;
+}
+.compteur-temps {
+  font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 500;
+  font-variant-numeric: tabular-nums; /* chiffres de largeur fixe : le compteur ne "danse" pas */
+}
+.compteur-mesure { font-size: 11px; color: var(--texte-doux); }
+
+.case-info {
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 4px 12px; min-height: 44px;
+  background: var(--surface-2); border: 1px solid var(--ligne-2); border-radius: 8px;
+  color: var(--texte); text-align: left;
+}
+.case-titre { font-size: 10px; color: var(--texte-doux); text-transform: uppercase; letter-spacing: 1px; }
+.case-valeur { font-weight: 700; font-size: 15px; }
+.case-info input {
+  width: 64px; background: transparent; border: none; color: var(--texte);
+  font: 700 15px Inter, sans-serif; padding: 0;
+}
+.case-bouton[aria-pressed="true"] { background: var(--violet-sombre); border-color: var(--violet-fort); }
+.case-bouton[aria-pressed="true"] .case-titre { color: var(--violet-clair); }
+
+.vumetres { display: flex; flex-direction: column; gap: 5px; min-width: 160px; }
+.vumetre-ligne { display: flex; align-items: center; gap: 8px; }
+.vumetre-ligne > span { width: 44px; font-size: 10px; color: var(--texte-doux); text-transform: uppercase; }
+.vumetre { display: flex; gap: 2px; flex: 1; }
+.vumetre i { flex: 1; height: 8px; border-radius: 1px; background: var(--ligne); }
+.vumetre i.vert { background: var(--vert); }
+.vumetre i.jaune { background: var(--jaune); }
+.vumetre i.rouge { background: var(--alerte); }
+.vumetre-message { font-size: 11px; color: var(--texte-doux); }
+
+/* ============ 2. NAVIGATEUR ============ */
+.navigateur {
+  grid-area: nav;
+  background: var(--surface); border-right: 1px solid var(--ligne);
+  padding: 12px; display: flex; flex-direction: column; gap: 14px;
+  overflow-y: auto;
+}
+.nav-entete { display: flex; align-items: center; justify-content: space-between; }
+.nav-titre { font-size: 11px; font-weight: 600; color: var(--texte-doux); text-transform: uppercase; letter-spacing: 1px; }
+.nav-contenu { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.nav-contenu section { display: flex; flex-direction: column; gap: 2px; }
+.nav-contenu h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.nav-vide { margin: 0; font-size: 12px; color: var(--texte-doux); }
+.nav-item {
+  text-align: left; padding: 6px 8px; border-radius: 6px; border: none;
+  background: transparent; color: #C9C4D6; font-size: 12px;
+}
+.nav-item:hover { background: var(--surface-2); }
+.nav-item.actif { background: var(--violet-sombre); color: #DDD6FE; }
+
+.btn-mini {
+  width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--ligne-2);
+  background: transparent; color: var(--texte-doux);
+  display: flex; align-items: center; justify-content: center;
+}
+.btn-mini svg { width: 14px; height: 14px; }
+.btn-pointille {
+  margin-top: auto; padding: 8px; border-radius: 8px;
+  border: 1px dashed #4A4360; background: transparent; color: var(--violet-clair); font-size: 12px;
+}
+.btn-pointille:hover { border-color: var(--violet); }
+
+/* Bouton flottant pour redéplier le navigateur quand il est replié */
+.btn-deplier {
+  position: absolute; left: 6px; top: 6px; z-index: 5;
+}
+
+/* ============ 3. TIMELINE ============ */
+.timeline {
+  grid-area: timeline; position: relative;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--fond);
+}
+.regle-ligne { display: flex; border-bottom: 1px solid var(--ligne); height: 28px; flex-shrink: 0; }
+.regle-coin {
+  flex: 0 0 var(--largeur-entete-piste); padding: 6px 12px;
+  font-size: 11px; color: var(--texte-doux);
+  background: var(--surface); border-right: 1px solid var(--ligne);
+}
+.regle { flex: 1; display: flex; position: relative; cursor: pointer; }
+.regle span {
+  flex: 1; border-left: 1px solid var(--ligne);
+  font-size: 10px; color: var(--texte-doux); padding: 6px 0 0 4px;
+  pointer-events: none; /* le clic passe à la règle elle-même */
+}
+
+.pistes { position: relative; flex: 1; overflow-y: auto; }
+.piste { display: flex; height: 62px; border-bottom: 1px solid #221F2D; }
+.piste-entete {
+  flex: 0 0 var(--largeur-entete-piste);
+  display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  background: var(--surface); border-right: 1px solid var(--ligne);
+}
+.piste-couleur { width: 4px; height: 40px; border-radius: 2px; }
+.piste-nom { font-weight: 600; }
+.piste-sous-titre { font-size: 11px; color: var(--texte-doux); }
+.piste-zone { flex: 1; position: relative; }
+
+/* Message affiché dans la timeline tant qu'aucune instru n'est importée */
+.timeline-vide {
+  position: absolute; inset: 62px 0 0 var(--largeur-entete-piste);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  color: var(--texte-doux); text-align: center; padding: 16px;
+}
+.timeline-vide strong { color: var(--texte); font-size: 15px; }
+
+/* La tête de lecture : la ligne blanche qui avance pendant la lecture */
+.tete-lecture {
+  position: absolute; top: 0; bottom: 0; width: 2px;
+  left: var(--largeur-entete-piste);
+  background: var(--texte); box-shadow: 0 0 8px rgba(196, 181, 253, 0.8);
+  pointer-events: none; z-index: 3;
+}
+
+/* ============ 4. PANNEAU À ONGLETS ============ */
+.panneau {
+  grid-area: panneau;
+  background: var(--surface); border-top: 1px solid var(--ligne);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.onglets {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  padding: 0 16px; border-bottom: 1px solid var(--ligne);
+}
+.onglet {
+  padding: 12px 16px; border: none; border-bottom: 2px solid transparent;
+  background: transparent; color: var(--texte-doux); font-weight: 600; font-size: 13px;
+}
+.onglet:hover { color: var(--texte); }
+.onglet[aria-selected="true"] { color: var(--texte); border-bottom-color: var(--violet); }
+.astuce { font-size: 11px; color: var(--texte-doux); }
+.astuce b { color: var(--texte); }
+
+.panneau-contenu { padding: 14px 16px; overflow-y: auto; flex: 1; }
+.panneau-titre { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 16px; margin: 0 0 6px; }
+.panneau-texte { color: var(--texte-doux); margin: 0; max-width: 640px; line-height: 1.5; }
+.badge-etape {
+  display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 12px;
+  background: var(--violet-sombre); color: var(--violet-clair); font-size: 11px; font-weight: 600;
+}
+
+/* ============ Fenêtre des raccourcis ============ */
+.fond-modal {
+  position: fixed; inset: 0; background: rgba(5, 4, 10, 0.7);
+  display: flex; align-items: center; justify-content: center; z-index: 50;
+}
+.fond-modal[hidden] { display: none; }
+.modal {
+  background: var(--surface); border: 1px solid var(--ligne-2); border-radius: 14px;
+  padding: 24px; width: min(420px, 92vw);
+}
+.modal h2 { margin: 0 0 16px; font-family: 'Space Grotesk', sans-serif; }
+.liste-raccourcis { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0 0 20px; }
+.liste-raccourcis dd { margin: 0; color: var(--texte-doux); }
+kbd {
+  display: inline-block; padding: 2px 8px; border-radius: 5px;
+  background: var(--surface-2); border: 1px solid var(--ligne-2);
+  font: 600 12px Inter, sans-serif; color: var(--texte);
+}
+
+/* ============ Petits messages (notifications) ============ */
+.messages {
+  position: fixed; right: 16px; bottom: 16px; z-index: 60;
+  display: flex; flex-direction: column; gap: 8px; max-width: 360px;
+}
+.message {
+  padding: 12px 14px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--ligne-2); border-left-width: 1px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  animation: apparition 0.2s ease-out;
+}
+.message.info { border-color: var(--violet-fort); }
+.message.erreur { border-color: var(--alerte); }
+@keyframes apparition { from { opacity: 0; transform: translateY(8px); } }

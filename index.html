@@ -1,0 +1,173 @@
+<!doctype html>
+<!--
+  KARTER — studio d'enregistrement vocal
+  ======================================
+  Ce fichier est la "carcasse" de l'appli : il décrit les grandes zones
+  de l'écran unique. Toute la logique (son, boutons, timeline…) est dans
+  le dossier js/, et tout le style (couleurs, tailles…) dans css/style.css.
+
+  Les 4 zones de l'écran :
+    1. en haut   : la barre de transport (lecture, REC, BPM, vumètres, Exporter)
+    2. à gauche  : le navigateur repliable (instrus, préréglages, projets)
+    3. au centre : la timeline (règle des mesures, pistes, tête de lecture)
+    4. en bas    : le panneau à onglets (Effets, Autotune, Notes, Mixage, Export)
+-->
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KARTER — studio vocal</title>
+
+  <!-- Polices : Inter pour le texte, Space Grotesk pour le logo et les titres -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/style.css">
+
+  <!--
+    type="module" : on utilise les "modules JavaScript".
+    Chaque fichier .js peut ainsi importer les autres (import … from …).
+    ⚠️ Les modules ne marchent PAS si on ouvre le fichier en double-cliquant
+    dessus : il faut passer par un petit serveur local (voir README.md).
+  -->
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ============ 1. BARRE DE TRANSPORT ============ -->
+    <header class="transport">
+      <div class="logo">KARTER</div>
+
+      <div class="groupe">
+        <button class="btn-icone" id="btn-lecture" aria-label="Lecture (Espace)" title="Lecture (Espace)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>
+        </button>
+        <button class="btn-icone" id="btn-pause" aria-label="Pause (Espace)" title="Pause (Espace)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+        </button>
+        <button class="btn-icone" id="btn-stop" aria-label="Stop (retour au début)" title="Stop (retour au début)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+        </button>
+        <button class="btn-rec" id="btn-rec" title="Enregistrer (R)">
+          <span class="pastille"></span>REC
+        </button>
+      </div>
+
+      <div class="compteur">
+        <div class="compteur-temps" id="compteur-temps">00:00.0</div>
+        <div class="compteur-mesure" id="compteur-mesure">Mesure 1 · temps 1</div>
+      </div>
+
+      <div class="groupe">
+        <label class="case-info">
+          <span class="case-titre">Tempo · BPM</span>
+          <input type="number" id="champ-bpm" min="40" max="240" value="92" aria-label="Tempo en battements par minute">
+        </label>
+        <div class="case-info">
+          <span class="case-titre">Tonalité</span>
+          <span class="case-valeur" id="tonalite">—</span>
+        </div>
+        <button class="case-info case-bouton" id="btn-metronome" aria-pressed="true" title="Métronome (M)">
+          <span class="case-titre">Métronome</span>
+          <span class="case-valeur" id="etat-metronome">Activé</span>
+        </button>
+      </div>
+
+      <div class="vumetres" aria-label="Vumètres">
+        <div class="vumetre-ligne"><span>Micro</span><div class="vumetre" id="vumetre-micro"></div></div>
+        <div class="vumetre-ligne"><span>Sortie</span><div class="vumetre" id="vumetre-sortie"></div></div>
+        <div class="vumetre-message" id="message-micro">Micro : pas encore branché</div>
+      </div>
+
+      <div class="espace"></div>
+
+      <div class="groupe">
+        <button class="btn-icone" id="btn-annuler" aria-label="Annuler (Ctrl+Z)" title="Annuler (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>
+        </button>
+        <button class="btn-icone" id="btn-retablir" aria-label="Rétablir (Ctrl+Y)" title="Rétablir (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg>
+        </button>
+        <button class="btn-principal" id="btn-exporter">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Exporter
+        </button>
+      </div>
+    </header>
+
+    <!-- ============ 2. NAVIGATEUR (repliable) ============ -->
+    <aside class="navigateur" id="navigateur">
+      <div class="nav-entete">
+        <span class="nav-titre">Navigateur</span>
+        <button class="btn-mini" id="btn-replier" aria-label="Replier le navigateur" title="Replier le navigateur">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+      </div>
+      <div class="nav-contenu">
+        <section>
+          <h3>Mes instrus</h3>
+          <p class="nav-vide">Aucune instru pour l'instant.</p>
+        </section>
+        <section>
+          <h3>Préréglages</h3>
+          <button class="nav-item">Voix rap</button>
+          <button class="nav-item">Voix chant</button>
+          <button class="nav-item">Ad-libs</button>
+          <button class="nav-item">Téléphone</button>
+        </section>
+        <section>
+          <h3>Projets</h3>
+          <button class="nav-item actif">Nouveau projet</button>
+        </section>
+        <button class="btn-pointille" id="btn-importer">+ Importer une instru</button>
+      </div>
+    </aside>
+
+    <!-- ============ 3. TIMELINE ============ -->
+    <main class="timeline" id="timeline">
+      <div class="regle-ligne">
+        <div class="regle-coin">Mesures</div>
+        <div class="regle" id="regle"></div>
+      </div>
+      <div class="pistes" id="pistes">
+        <!-- Les pistes seront ajoutées ici par js/ui/timeline.js -->
+        <div class="tete-lecture" id="tete-lecture" aria-hidden="true"></div>
+      </div>
+    </main>
+
+    <!-- ============ 4. PANNEAU À ONGLETS ============ -->
+    <section class="panneau">
+      <div class="onglets" role="tablist" id="onglets">
+        <button role="tab" class="onglet" data-onglet="effets" aria-selected="true">Effets</button>
+        <button role="tab" class="onglet" data-onglet="autotune" aria-selected="false">Autotune</button>
+        <button role="tab" class="onglet" data-onglet="notes" aria-selected="false">Notes</button>
+        <button role="tab" class="onglet" data-onglet="mixage" aria-selected="false">Mixage</button>
+        <button role="tab" class="onglet" data-onglet="export" aria-selected="false">Export</button>
+        <span class="espace"></span>
+        <span class="astuce">Astuce : appuie sur <b>?</b> pour voir les raccourcis</span>
+      </div>
+      <div class="panneau-contenu" id="panneau-contenu"></div>
+    </section>
+  </div>
+
+  <!-- Fenêtre de la liste des raccourcis (cachée par défaut) -->
+  <div class="fond-modal" id="modal-raccourcis" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titre-raccourcis">
+      <h2 id="titre-raccourcis">Raccourcis clavier</h2>
+      <dl class="liste-raccourcis">
+        <dt><kbd>Espace</kbd></dt><dd>Lecture / pause</dd>
+        <dt><kbd>Entrée</kbd></dt><dd>Stop (retour au début)</dd>
+        <dt><kbd>M</kbd></dt><dd>Activer / couper le métronome</dd>
+        <dt><kbd>B</kbd></dt><dd>Replier / déplier le navigateur</dd>
+        <dt><kbd>?</kbd></dt><dd>Afficher cette liste</dd>
+        <dt><kbd>Échap</kbd></dt><dd>Fermer cette fenêtre</dd>
+      </dl>
+      <button class="btn-principal" id="btn-fermer-raccourcis">Fermer</button>
+    </div>
+  </div>
+
+  <!-- Zone des petits messages (notifications) en bas à droite -->
+  <div class="messages" id="messages" aria-live="polite"></div>
+</body>
+</html>
