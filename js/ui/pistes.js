@@ -308,7 +308,11 @@ export class Pistes {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
+    // On bloque le redessin AVANT de sélectionner : sinon l'élément qu'on
+    // glisse serait remplacé par un nouveau et le retour visuel serait perdu
+    this.gesteEnCours = true;
     selectionner({ piste: piste.id, clip: clip.id });
+    document.querySelectorAll('.clip.selectionne').forEach((c) => c.classList.remove('selectionne'));
     el.classList.add('selectionne');
 
     const t = this.timeline;
@@ -319,7 +323,6 @@ export class Pistes {
     const dureeSon = buffer ? buffer.duration : clip.offset + clip.duree;
     let resultat = null;
     let pisteCible = piste.id;
-    this.gesteEnCours = true;
 
     const bouger = (ev) => {
       const dt = t.xVersSec(ev.clientX - departX);

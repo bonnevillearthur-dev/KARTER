@@ -311,7 +311,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .clip.selectionne { box-shadow: 0 0 0 2px var(--texte); }
 .clip-titre { font-size: 10px; font-weight: 600; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .clip canvas { flex: 1; width: 100%; min-height: 0; pointer-events: none; }
-.clip-bord { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 1; }
+.clip-bord { position: absolute; top: 0; bottom: 0; width: min(7px, 25%); cursor: ew-resize; z-index: 1; }
 .clip-bord.gauche { left: 0; }
 .clip-bord.droite { right: 0; }
 .clip-instru { cursor: default; }
