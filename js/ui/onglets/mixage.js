@@ -1,0 +1,386 @@
+/* =====================================================================
+   mixage.js (onglet) — la table de mixage
+   ---------------------------------------------------------------------
+   À gauche, la CONSOLE : une "tranche" par son, comme sur une vraie table :
+     - l'instru ;
+     - chaque piste de voix (volume, gauche/droite, muet, solo, groupe) ;
+     - les deux GROUPES (bus) : Backs et Ad-libs. Régler le volume d'un
+       groupe règle toutes les pistes du groupe d'un coup ;
+     - le MASTER : le morceau entier (égaliseur, compresseur, mastering auto).
+
+   À droite :
+     - le DUCKING : l'instru baisse toute seule quand tu chantes ;
+     - l'AUTOMATION : une courbe qui fait bouger un réglage pendant le
+       morceau (ex. la réverb qui monte sur la fin du refrain).
+       Clic = ajouter un point, glisser = le déplacer, double-clic = l'enlever.
+   ===================================================================== */
+
+import { etat, modifier, memoriserPourAnnuler, pisteSelectionnee } from '../../etat/etat.js';
+import { dureeProjet, nouvelId } from '../../etat/projet.js';
+import { valeurAutomation } from '../../audio/graphe.js';
+import { boutonRond, interrupteur, curseur, reglageDirect } from '../controles.js';
+import { couleurMarqueur } from '../timeline.js';
+
+const PARAMETRES = {
+  volume: { nom: 'Volume', max: 1.5, defaut: 1, format: (v) => `${Math.round(v * 100)} %` },
+  reverb: { nom: 'Réverb', max: 1, defaut: 0.3, format: (v) => `${Math.round(v * 100)} %` },
+  echo: { nom: 'Écho', max: 1, defaut: 0.3, format: (v) => `${Math.round(v * 100)} %` },
+};
+let choixAutomation = { pisteId: null, parametre: 'volume' };
+let transportRef = null;
+
+const pourcent = (v) => `${Math.round(v * 100)} %`;
+
+/** Un fader vertical (curseur de volume). */
+function fader({ valeur, max = 1.5, libelle, reglage }) {
+  const zone = document.createElement('div');
+  zone.className = 'groupe';
+  zone.style.flexDirection = 'column';
+  zone.style.alignItems = 'center';
+  zone.style.display = 'flex';
+  const entree = document.createElement('input');
+  Object.assign(entree, { type: 'range', min: 0, max, step: 0.01, value: valeur, className: 'tranche-fader' });
+  entree.setAttribute('aria-label', libelle);
+  const sortie = document.createElement('span');
+  sortie.className = 'tranche-valeur';
+  sortie.textContent = pourcent(valeur);
+  let enCours = false;
+  entree.addEventListener('input', () => {
+    if (!enCours) { enCours = true; reglage.debut(); }
+    sortie.textContent = pourcent(Number(entree.value));
+    reglage.change(Number(entree.value));
+  });
+  entree.addEventListener('change', () => { enCours = false; reglage.fin(); });
+  entree.addEventListener('dblclick', () => { reglage.debut(); entree.value = 1; reglage.change(1); reglage.fin(); });
+  zone.append(entree, sortie);
+  return zone;
+}
+
+function petitBouton(texte, actif, aide, action) {
+  const b = document.createElement('button');
+  b.className = `btn-piste ${texte.toLowerCase()}`; // classes .m / .s : mêmes couleurs que sur les pistes
+  b.textContent = texte;
+  b.dataset.aide = aide;
+  b.setAttribute('aria-pressed', String(actif));
+  b.addEventListener('click', action);
+  return b;
+}
+
+function tranche(nom, couleur, classe = '') {
+  const t = document.createElement('div');
+  t.className = `tranche ${classe}`;
+  t.style.borderTopColor = couleur;
+  const n = document.createElement('div');
+  n.className = 'tranche-nom';
+  n.textContent = nom;
+  n.title = nom;
+  t.appendChild(n);
+  return t;
+}
+
+function ligneBoutons(...boutons) {
+  const l = document.createElement('div');
+  l.style.display = 'flex';
+  l.style.gap = '3px';
+  l.append(...boutons);
+  return l;
+}
+
+/* ------------------------------ Console ------------------------------ */
+
+function console_() {
+  const p = etat.projet;
+  const zone = document.createElement('div');
+  zone.className = 'console';
+
+  // Instru
+  const ti = tranche(p.instru ? 'Instru' : 'Instru (aucune)', '#8E88A6');
+  if (p.instru) {
+    ti.appendChild(fader({
+      valeur: p.instru.volume, libelle: 'Volume de l\'instru',
+      reglage: reglageDirect('Volume de l\'instru', (pp, v) => { if (pp.instru) pp.instru.volume = v; }),
+    }));
+    ti.appendChild(ligneBoutons(petitBouton('M', p.instru.muet, 'Couper l\'instru', () => modifier('Muet instru', (pp) => { pp.instru.muet = !pp.instru.muet; }))));
+  }
+  zone.appendChild(ti);
+
+  // Pistes
+  for (const piste of p.pistes) {
+    const t = tranche(piste.nom, piste.couleur);
+    if (piste.id === pisteSelectionnee()?.id) t.style.borderColor = piste.couleur;
+    const changer = (description, fn) => modifier(description, (pp) => { const x = pp.pistes.find((y) => y.id === piste.id); if (x) fn(x); });
+    const pan = boutonRond({
+      valeur: Math.round(piste.pan * 100), min: -100, max: 100, defaut: 0, couleur: piste.couleur,
+      libelle: `Gauche / droite : ${piste.nom}`,
+      format: (v) => (Math.abs(v) < 3 ? 'C' : v < 0 ? `G${Math.round(-v)}` : `D${Math.round(v)}`),
+      reglage: reglageDirect('Gauche / droite', (pp, v) => { const x = pp.pistes.find((y) => y.id === piste.id); if (x) x.pan = v / 100; }),
+    });
+    pan.dataset.aide = 'Place la voix à gauche (G), au centre (C) ou à droite (D). Les backs écartés à gauche et à droite = son plus large.';
+    pan.classList.add('petit');
+    t.appendChild(pan);
+    t.appendChild(fader({
+      valeur: piste.volume, libelle: `Volume : ${piste.nom}`,
+      reglage: reglageDirect(`Volume de ${piste.nom}`, (pp, v) => { const x = pp.pistes.find((y) => y.id === piste.id); if (x) x.volume = v; }),
+    }));
+    t.appendChild(ligneBoutons(
+      petitBouton('M', piste.muet, 'Muet', () => changer('Muet', (x) => { x.muet = !x.muet; })),
+      petitBouton('S', piste.solo, 'Solo : n\'écouter que cette piste', () => changer('Solo', (x) => { x.solo = !x.solo; })),
+    ));
+    const groupe = document.createElement('select');
+    groupe.setAttribute('aria-label', `Groupe de ${piste.nom}`);
+    groupe.dataset.aide = 'Range la piste dans un groupe (bus) : un seul curseur règle tout le groupe.';
+    for (const [valeur, texte] of [['', 'Sans groupe'], ['backs', 'Backs'], ['adlibs', 'Ad-libs']]) {
+      const o = document.createElement('option');
+      o.value = valeur; o.textContent = texte; o.selected = (piste.groupe ?? '') === valeur;
+      groupe.appendChild(o);
+    }
+    groupe.addEventListener('change', () => changer('Changer de groupe', (x) => { x.groupe = groupe.value || null; }));
+    t.appendChild(groupe);
+    zone.appendChild(t);
+  }
+
+  // Groupes
+  for (const [cle, nom, couleur] of [['backs', 'Groupe Backs', '#F5A35C'], ['adlibs', 'Groupe Ad-libs', '#5CD6A5']]) {
+    const g = p.groupes[cle];
+    const membres = p.pistes.filter((x) => x.groupe === cle).length;
+    const t = tranche(nom, couleur, 'groupe-bus');
+    t.appendChild(fader({
+      valeur: g.volume, libelle: `Volume du ${nom}`,
+      reglage: reglageDirect(`Volume du ${nom}`, (pp, v) => { pp.groupes[cle].volume = v; }),
+    }));
+    t.appendChild(ligneBoutons(petitBouton('M', g.muet, `Couper tout le ${nom}`, () => modifier(`Muet ${nom}`, (pp) => { pp.groupes[cle].muet = !pp.groupes[cle].muet; }))));
+    const info = document.createElement('span');
+    info.className = 'tranche-valeur';
+    info.textContent = `${membres} piste${membres > 1 ? 's' : ''}`;
+    t.appendChild(info);
+    zone.appendChild(t);
+  }
+
+  // Master
+  const m = p.master;
+  const tm = tranche('Master (tout le morceau)', '#A78BFA', 'master');
+  const ligne = document.createElement('div');
+  ligne.style.display = 'flex';
+  ligne.style.gap = '10px';
+  ligne.appendChild(fader({
+    valeur: m.volume, libelle: 'Volume général',
+    reglage: reglageDirect('Volume général', (pp, v) => { pp.master.volume = v; }),
+  }));
+  const eq = document.createElement('div');
+  eq.className = 'mini-eq';
+  eq.dataset.aide = 'Égaliseur du morceau entier : Graves / Médiums / Aigus (de -12 à +12 dB).';
+  for (const [bande, texte] of [['graves', 'G'], ['mediums', 'M'], ['aigus', 'A']]) {
+    const l = document.createElement('label');
+    const e = document.createElement('input');
+    Object.assign(e, { type: 'range', min: -12, max: 12, step: 1, value: m.eq[bande] });
+    e.setAttribute('aria-label', `Égaliseur master : ${bande}`);
+    const r = reglageDirect(`EQ master (${bande})`, (pp, v) => { pp.master.eq[bande] = v; });
+    let enCours = false;
+    e.addEventListener('input', () => { if (!enCours) { enCours = true; r.debut(); } r.change(Number(e.value)); });
+    e.addEventListener('change', () => { enCours = false; r.fin(); });
+    l.append(e, document.createTextNode(texte));
+    eq.appendChild(l);
+  }
+  ligne.appendChild(eq);
+  tm.appendChild(ligne);
+  const comp = document.createElement('div');
+  comp.style.display = 'flex';
+  comp.style.alignItems = 'center';
+  comp.style.gap = '6px';
+  const rondComp = boutonRond({
+    valeur: m.compresseur.valeur, defaut: 30, couleur: '#A78BFA', libelle: 'Compresseur master',
+    reglage: reglageDirect('Compresseur master', (pp, v) => { pp.master.compresseur.valeur = v; pp.master.compresseur.actif = true; }),
+  });
+  rondComp.classList.add('petit');
+  comp.append(rondComp, interrupteur(m.compresseur.actif, 'Compresseur master : marche / arrêt',
+    (actif) => modifier(`Compresseur master ${actif ? 'allumé' : 'éteint'}`, (pp) => { pp.master.compresseur.actif = actif; })));
+  comp.dataset.aide = 'Compresseur du morceau entier : "colle" la voix et l\'instru ensemble.';
+  tm.appendChild(comp);
+  const mastering = document.createElement('label');
+  mastering.className = 'grand-interrupteur';
+  mastering.style.fontSize = '12px';
+  mastering.dataset.aide = 'Mastering automatique : le morceau sonne plus fort et plus "fini", sans saturer. À allumer avant l\'export.';
+  mastering.append(interrupteur(m.mastering, 'Mastering automatique', (actif) => modifier(`Mastering auto ${actif ? 'allumé' : 'éteint'}`, (pp) => { pp.master.mastering = actif; })), document.createTextNode('Mastering auto'));
+  tm.appendChild(mastering);
+  zone.appendChild(tm);
+  return zone;
+}
+
+/* ---------------------------- Automation ---------------------------- */
+
+function panneauDroite() {
+  const p = etat.projet;
+  const bloc = document.createElement('div');
+  bloc.className = 'automation';
+
+  // Ducking
+  const duck = document.createElement('div');
+  duck.className = 'fx-haut';
+  duck.innerHTML = '<div class="fx-textes"><div class="fx-nom">L\'instru baisse quand tu chantes</div><div class="fx-terme">Ducking</div></div>';
+  duck.querySelector('.fx-textes').dataset.aide = 'Quand ta voix est là, l\'instru baisse un peu pour lui laisser la place, puis remonte entre tes phrases.';
+  duck.appendChild(interrupteur(p.ducking.actif, 'Ducking : marche / arrêt', (actif) => modifier(`Ducking ${actif ? 'allumé' : 'éteint'}`, (pp) => { pp.ducking.actif = actif; })));
+  bloc.appendChild(duck);
+  bloc.appendChild(curseur({
+    nom: 'Force', valeur: p.ducking.valeur, min: 0, max: 100, defaut: 40, format: (v) => `${v} %`,
+    reglage: reglageDirect('Force du ducking', (pp, v) => { pp.ducking.valeur = v; pp.ducking.actif = true; }),
+  }));
+
+  // Automation
+  const titre = document.createElement('div');
+  titre.className = 'fx-nom';
+  titre.textContent = 'Automation';
+  titre.dataset.aide = 'Dessine une courbe : le réglage suit la courbe pendant la lecture. Clic = point, glisser = déplacer, double-clic = enlever.';
+  bloc.appendChild(titre);
+  if (p.pistes.length === 0) { bloc.appendChild(document.createTextNode('Ajoute une piste pour dessiner une automation.')); return bloc; }
+  if (!p.pistes.some((x) => x.id === choixAutomation.pisteId)) choixAutomation.pisteId = pisteSelectionnee()?.id ?? p.pistes[0].id;
+
+  const choix = document.createElement('div');
+  choix.className = 'ligne-champs';
+  const selPiste = document.createElement('select');
+  selPiste.setAttribute('aria-label', 'Piste de l\'automation');
+  for (const piste of p.pistes) {
+    const o = document.createElement('option');
+    o.value = piste.id; o.textContent = piste.nom; o.selected = piste.id === choixAutomation.pisteId;
+    selPiste.appendChild(o);
+  }
+  const selParam = document.createElement('select');
+  selParam.setAttribute('aria-label', 'Réglage automatisé');
+  for (const [cle, { nom }] of Object.entries(PARAMETRES)) {
+    const o = document.createElement('option');
+    o.value = cle; o.textContent = nom; o.selected = cle === choixAutomation.parametre;
+    selParam.appendChild(o);
+  }
+  const redessiner = () => document.querySelector('.onglet[aria-selected="true"]')?.click();
+  selPiste.addEventListener('change', () => { choixAutomation.pisteId = selPiste.value; redessiner(); });
+  selParam.addEventListener('change', () => { choixAutomation.parametre = selParam.value; redessiner(); });
+  choix.append(selPiste, selParam);
+  const effacer = document.createElement('button');
+  effacer.className = 'btn-secondaire';
+  effacer.textContent = 'Effacer';
+  effacer.dataset.aide = 'Supprime cette courbe (le réglage normal reprend la main).';
+  effacer.addEventListener('click', () => modifier('Effacer une automation', (pp) => {
+    pp.automation = pp.automation.filter((l) => !(l.pisteId === choixAutomation.pisteId && l.parametre === choixAutomation.parametre));
+  }));
+  choix.appendChild(effacer);
+  bloc.appendChild(choix);
+
+  const zone = document.createElement('div');
+  zone.className = 'automation-canvas';
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-label', 'Courbe d\'automation');
+  zone.appendChild(canvas);
+  bloc.appendChild(zone);
+  requestAnimationFrame(() => editeurAutomation(canvas));
+  return bloc;
+}
+
+function editeurAutomation(canvas) {
+  const c = canvas.getContext('2d');
+  const { pisteId, parametre } = choixAutomation;
+  const def = PARAMETRES[parametre];
+  const duree = dureeProjet(etat.projet, etat.buffers);
+  const lane = () => etat.projet.automation.find((l) => l.pisteId === pisteId && l.parametre === parametre);
+  let points = (lane()?.points ?? []).map((pt) => ({ ...pt }));
+  let w = 0, h = 0;
+  const tVersX = (t) => (t / duree) * w;
+  const vVersY = (v) => h - 6 - (v / def.max) * (h - 12);
+  const xVersT = (x) => Math.max(0, Math.min(duree, (x / w) * duree));
+  const yVersV = (y) => Math.max(0, Math.min(def.max, ((h - 6 - y) / (h - 12)) * def.max));
+
+  function dessiner() {
+    if (!canvas.isConnected) return;
+    const dpr = window.devicePixelRatio || 1;
+    w = canvas.clientWidth; h = canvas.clientHeight;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    // Repères : marqueurs du morceau et ligne "100 %"
+    for (const m of etat.projet.marqueurs) {
+      c.fillStyle = couleurMarqueur(m.nom); c.globalAlpha = 0.5;
+      c.fillRect(tVersX(m.position), 0, 1, h); c.globalAlpha = 1;
+    }
+    c.strokeStyle = '#2A2638'; c.setLineDash([3, 4]);
+    c.beginPath(); c.moveTo(0, vVersY(parametre === 'volume' ? 1 : def.defaut)); c.lineTo(w, vVersY(parametre === 'volume' ? 1 : def.defaut)); c.stroke();
+    c.setLineDash([]);
+    if (points.length === 0) {
+      c.fillStyle = '#6E6884'; c.font = '11px Inter, sans-serif';
+      c.fillText('Clique pour ajouter un point', 10, 16);
+    } else {
+      c.strokeStyle = '#A78BFA'; c.lineWidth = 2; c.beginPath();
+      c.moveTo(0, vVersY(points[0].v));
+      for (const pt of points) c.lineTo(tVersX(pt.t), vVersY(pt.v));
+      c.lineTo(w, vVersY(points[points.length - 1].v));
+      c.stroke();
+      c.fillStyle = '#F5F3FF';
+      for (const pt of points) { c.beginPath(); c.arc(tVersX(pt.t), vVersY(pt.v), 4, 0, Math.PI * 2); c.fill(); }
+    }
+    if (transportRef) {
+      c.fillStyle = 'rgba(245,243,255,0.7)';
+      c.fillRect(tVersX(transportRef.position()), 0, 1, h);
+    }
+  }
+  const boucle = () => { if (!canvas.isConnected) return; if (transportRef?.enLecture) dessiner(); requestAnimationFrame(boucle); };
+  dessiner();
+  requestAnimationFrame(boucle);
+
+  const enregistrer = (description, avecHistorique) => {
+    const triés = [...points].sort((a, b) => a.t - b.t);
+    modifier(description, (pp) => {
+      let l = pp.automation.find((x) => x.pisteId === pisteId && x.parametre === parametre);
+      if (!l) { l = { id: nouvelId('auto'), pisteId, parametre, points: [] }; pp.automation.push(l); }
+      l.points = triés;
+      if (triés.length === 0) pp.automation = pp.automation.filter((x) => x !== l);
+    }, avecHistorique ? {} : { historique: false });
+  };
+  const pointSous = (x, y) => points.findIndex((pt) => Math.hypot(tVersX(pt.t) - x, vVersY(pt.v) - y) < 8);
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    let i = pointSous(x, y);
+    memoriserPourAnnuler(i < 0 ? 'Ajouter un point d\'automation' : 'Déplacer un point d\'automation');
+    if (i < 0) {
+      // Nouveau point : sur la courbe existante si on clique près d'elle, sinon là où on clique
+      points.push({ t: xVersT(x), v: yVersV(y) });
+      i = points.length - 1;
+    }
+    const pt = points[i];
+    const bouger = (ev) => {
+      pt.t = xVersT(ev.clientX - r.left);
+      pt.v = Math.round(yVersV(ev.clientY - r.top) * 100) / 100;
+      points.sort((a, b) => a.t - b.t);
+      dessiner();
+    };
+    const lacher = () => {
+      window.removeEventListener('mousemove', bouger);
+      window.removeEventListener('mouseup', lacher);
+      enregistrer('Automation', false);
+    };
+    window.addEventListener('mousemove', bouger);
+    window.addEventListener('mouseup', lacher);
+    dessiner();
+  });
+  canvas.addEventListener('dblclick', (e) => {
+    const r = canvas.getBoundingClientRect();
+    // Le double-clic a aussi ajouté un point au premier clic : on enlève le point sous la souris
+    const i = pointSous(e.clientX - r.left, e.clientY - r.top);
+    if (i < 0) return;
+    points.splice(i, 1);
+    enregistrer('Enlever un point d\'automation', true);
+  });
+  canvas.title = `${def.nom} : ${points.length ? def.format(valeurAutomation(points, 0)) : 'pas de courbe'}`;
+}
+
+export function creerOngletMixage(transport) {
+  transportRef = transport;
+  return {
+    rendre(conteneur) {
+      conteneur.innerHTML = '';
+      const disposition = document.createElement('div');
+      disposition.className = 'mix-disposition';
+      disposition.append(console_(), panneauDroite());
+      conteneur.appendChild(disposition);
+    },
+  };
+}

@@ -35,6 +35,9 @@ import { activerNavigateur } from './ui/navigateur.js';
 import { ongletEffets } from './ui/onglets/effets.js';
 import { ongletAutotune } from './ui/onglets/autotune.js';
 import { creerOngletNotes } from './ui/onglets/notes.js';
+import { creerOngletMixage } from './ui/onglets/mixage.js';
+import { ongletExport, activerChoixPochette } from './ui/onglets/export.js';
+import { activerDucking } from './audio/ducking.js';
 
 // Raccourci pratique : $('btn-lecture') au lieu de document.getElementById('btn-lecture')
 const $ = (id) => document.getElementById(id);
@@ -54,7 +57,15 @@ new Lecteur(transport);
 const timeline = new Timeline(transport);
 timeline.pistes.fournisseurTraite = sonTraite; // les formes d'onde montrent la voix traitée (nettoyée, autotunée…)
 activerPrisesTraitees();
-const panneau = new Panneau({ effets: ongletEffets, autotune: ongletAutotune, notes: creerOngletNotes(transport) });
+activerDucking();
+activerChoixPochette();
+const panneau = new Panneau({
+  effets: ongletEffets,
+  autotune: ongletAutotune,
+  notes: creerOngletNotes(transport),
+  mixage: creerOngletMixage(transport),
+  export: ongletExport,
+});
 activerNavigateur();
 const montage = actionsMontage(transport);
 const estActif = (id) => $(id).getAttribute('aria-pressed') === 'true';

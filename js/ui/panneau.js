@@ -11,10 +11,7 @@
 import { surChangement } from '../etat/etat.js';
 
 // Onglets pas encore codés : un texte qui explique ce qu'ils contiendront
-const A_VENIR = {
-  mixage: 'Le mixage arrive à l\'étape 9.',
-  export: 'L\'export arrive à l\'étape 9.',
-};
+const A_VENIR = {};
 
 export class Panneau {
   constructor(modules = {}) {
@@ -67,7 +64,7 @@ export class Panneau {
       if (libelle) this.contenu.querySelector(`[aria-label="${CSS.escape(libelle)}"]`)?.focus();
     } else {
       this.contenu.innerHTML = '<p class="texte-aide"></p>';
-      this.contenu.firstChild.textContent = A_VENIR[this.actuel];
+      this.contenu.firstChild.textContent = A_VENIR[this.actuel] ?? '';
     }
   }
 

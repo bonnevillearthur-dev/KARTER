@@ -532,3 +532,12 @@ kbd {
 .titre-notes { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 16px; margin: 0 8px 0 0; }
 .titre-notes span { color: var(--violet-clair); }
 .puce:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Console de mixage compacte (tient dans le panneau sur un PC portable) */
+.mix-disposition { align-items: stretch; }
+.tranche { overflow-y: auto; gap: 4px; padding: 6px; }
+.tranche > * { flex-shrink: 0; }
+.tranche-fader { height: 88px; }
+.mini-eq input { height: 60px; }
+.bouton-rond.petit, .bouton-rond.petit svg { width: 40px; height: 40px; }
+.automation { overflow-y: auto; gap: 6px; }
+.automation-canvas { min-height: 72px; }
