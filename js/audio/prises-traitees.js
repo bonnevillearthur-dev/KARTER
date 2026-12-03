@@ -119,7 +119,7 @@ async function suivant() {
   try {
     const echantillons = brut.getChannelData(0).slice();
     const { canaux } = await demanderCalcul('traiter-prise',
-      { echantillons, sampleRate: brut.sampleRate, reglages }, [echantillons.buffer]);
+      { echantillons, sampleRate: brut.sampleRate, reglages, cleSon: bufferId }, [echantillons.buffer]);
     const ctx = obtenirContexte();
     const buffer = ctx.createBuffer(canaux.length, canaux[0].length, brut.sampleRate);
     canaux.forEach((c, i) => buffer.copyToChannel(c, i));

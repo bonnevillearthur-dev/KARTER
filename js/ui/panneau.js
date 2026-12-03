@@ -12,9 +12,6 @@ import { surChangement } from '../etat/etat.js';
 
 // Onglets pas encore codés : un texte qui explique ce qu'ils contiendront
 const A_VENIR = {
-  effets: 'Les effets arrivent à l\'étape 5.',
-  autotune: 'L\'autotune arrive à l\'étape 6.',
-  notes: 'L\'éditeur de notes arrive à l\'étape 7.',
   mixage: 'Le mixage arrive à l\'étape 9.',
   export: 'L\'export arrive à l\'étape 9.',
 };

@@ -51,7 +51,7 @@ const CARTES = [
     aide: '« Saturée » : voix agressive et granuleuse. « Radio » : voix de téléphone / talkie-walkie.' },
   { cle: 'pitch', nom: 'Voix grave / aiguë', terme: 'Pitch shift (en demi-tons)', calcul: true, couleur: '#F472B6',
     min: -12, max: 12, defaut: 0, champ: 'demiTons', format: (v) => (v > 0 ? `+${v}` : String(v)),
-    aide: 'Monte ou descend ta voix sans changer sa vitesse. -12 = une octave plus grave (voix de monstre).' },
+    aide: 'Monte ou descend ta voix sans changer sa vitesse (ni son timbre). -12 = une octave plus grave.' },
   { cle: 'doublage', nom: 'Doublage', terme: 'Double tracking', calcul: true, couleur: '#F472B6',
     aide: 'Simule une deuxième prise légèrement différente, à gauche et à droite : la voix paraît plus large.' },
   { cle: 'harmonies', nom: 'Harmonies', terme: 'Voix en accord (suit la tonalité)', calcul: true, couleur: '#F472B6',
