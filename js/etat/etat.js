@@ -66,9 +66,12 @@ function copie(projet) {
  * Modifier le projet en gardant une trace pour Annuler.
  * @param {string} description  texte affiché dans les messages ("Déplacer un morceau")
  * @param {(projet: object) => void} changement
- * @param {{ historique?: boolean }} options  historique:false pour les petits réglages en continu
+ * @param {{ historique?: boolean, leger?: boolean }} options
+ *   historique:false → pour les petits réglages en continu (pas d'entrée dans Annuler)
+ *   leger:true       → seul le son doit suivre (on ne redessine pas la timeline ni le panneau :
+ *                      utile pendant qu'on tourne un bouton, 60 fois par seconde)
  */
-export function modifier(description, changement, { historique = true } = {}) {
+export function modifier(description, changement, { historique = true, leger = false } = {}) {
   if (historique) {
     passe.push({ description, projet: copie(etat.projet) });
     if (passe.length > LIMITE_HISTORIQUE) passe.shift();
@@ -76,7 +79,7 @@ export function modifier(description, changement, { historique = true } = {}) {
   }
   changement(etat.projet);
   etat.projet.dateModif = Date.now();
-  notifier('projet', { description });
+  notifier('projet', { description, leger });
   if (historique) notifier('historique');
 }
 

@@ -57,7 +57,8 @@ export class Timeline {
     this.activerRegle();
     this.activerMarqueurs();
 
-    surChangement((type) => {
+    surChangement((type, details) => {
+      if (type === 'projet' && details?.leger) return; // simple réglage de son : rien à redessiner
       if (['projet', 'charge', 'selection', 'buffers', 'traitement'].includes(type)) this.rendre();
     });
     this.rendre();

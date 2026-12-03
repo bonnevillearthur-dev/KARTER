@@ -7,11 +7,17 @@
    ===================================================================== */
 
 import { analyserInstru } from '../dsp/analyse-instru.js';
+import { traiterVoix } from '../dsp/chaine-voix.js';
 
 // La liste des calculs que le worker sait faire.
 // D'autres s'ajoutent au fil des étapes (nettoyage, autotune…).
 const CALCULS = {
   'analyser-instru': ({ canaux, sampleRate }) => ({ resultat: analyserInstru(canaux, sampleRate) }),
+  // Nettoyage, autotune, harmonies… sur une prise entière
+  'traiter-prise': ({ echantillons, sampleRate, reglages }) => {
+    const { canaux } = traiterVoix(echantillons, sampleRate, reglages);
+    return { resultat: { canaux }, transferts: [...new Set(canaux.map((c) => c.buffer))] };
+  },
 };
 
 self.onmessage = (evenement) => {

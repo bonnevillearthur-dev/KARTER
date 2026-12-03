@@ -46,6 +46,20 @@ export function filtrer(signal, type, frequence, sampleRate, q) {
 }
 
 /**
+ * Même filtre, mais SANS décalage dans le temps ("phase nulle") : on filtre
+ * une fois dans un sens, puis une fois à l'envers. Possible seulement hors
+ * ligne (il faut connaître la suite du son). Indispensable quand on veut
+ * soustraire la partie filtrée du son d'origine (dé-esseur) : sinon les
+ * deux ne sont plus alignés et la soustraction ajouterait au lieu d'enlever.
+ */
+export function filtrerPhaseNulle(signal, type, frequence, sampleRate, q) {
+  const aller = filtrer(signal, type, frequence, sampleRate, q);
+  aller.reverse();
+  const retour = filtrer(aller, type, frequence, sampleRate, q);
+  return retour.reverse();
+}
+
+/**
  * Réduit la fréquence d'échantillonnage (garde 1 échantillon sur "facteur").
  * On filtre d'abord les aigus pour éviter les "faux sons" (repliement).
  * Utile pour accélérer les analyses : la hauteur d'une voix n'a pas besoin des aigus.

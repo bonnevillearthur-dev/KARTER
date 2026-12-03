@@ -30,6 +30,9 @@ import { actionsMontage } from './ui/montage.js';
 import { Enregistrement } from './audio/enregistrement.js';
 import { microOuvert, niveauMicro } from './audio/micro.js';
 import { ouvrirTestMicro } from './ui/test-micro.js';
+import { activerPrisesTraitees, sonTraite } from './audio/prises-traitees.js';
+import { activerNavigateur } from './ui/navigateur.js';
+import { ongletEffets } from './ui/onglets/effets.js';
 
 // Raccourci pratique : $('btn-lecture') au lieu de document.getElementById('btn-lecture')
 const $ = (id) => document.getElementById(id);
@@ -47,7 +50,10 @@ const transport = new Transport();
 const metronome = new Metronome(transport);
 new Lecteur(transport);
 const timeline = new Timeline(transport);
-const panneau = new Panneau();
+timeline.pistes.fournisseurTraite = sonTraite; // les formes d'onde montrent la voix traitée (nettoyée, autotunée…)
+activerPrisesTraitees();
+const panneau = new Panneau({ effets: ongletEffets });
+activerNavigateur();
 const montage = actionsMontage(transport);
 const estActif = (id) => $(id).getAttribute('aria-pressed') === 'true';
 const enregistrement = new Enregistrement({

@@ -13,7 +13,7 @@
 
 import { obtenirContexte, obtenirSortie } from './moteur.js';
 import { creerChainePiste, creerBusEffets } from './graphe.js';
-import { etat } from '../etat/etat.js';
+import { etat, surChangement, pisteParId } from '../etat/etat.js';
 
 const CLE_REGLAGES = 'karter-reglages-micro';
 
@@ -212,7 +212,10 @@ function creerMonitor(ctx) {
  * @param {boolean} actif
  * @param {object|null} piste  la piste armée (pour ses effets et son autotune)
  */
+let retour = { actif: false, pisteId: null }; // pour suivre les réglages pendant qu'on s'écoute
+
 export function reglerRetour(actif, piste) {
+  retour = { actif, pisteId: piste?.id ?? retour.pisteId };
   if (!monitor) return;
   const ctx = obtenirContexte();
   if (piste) {
@@ -231,3 +234,10 @@ export function reglerRetour(actif, piste) {
   }
   monitor.sortie.gain.setTargetAtTime(actif ? 1 : 0, ctx.currentTime, 0.03);
 }
+
+// Si tu changes un effet pendant que tu t'écoutes dans le casque, le retour suit tout de suite
+surChangement((type) => {
+  if (type !== 'projet' || !retour.actif || !monitor) return;
+  const piste = pisteParId(retour.pisteId);
+  if (piste) reglerRetour(true, piste);
+});

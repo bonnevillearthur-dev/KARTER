@@ -518,3 +518,7 @@ kbd {
   background: #2b2640; border: 1px solid #3f3760; color: var(--texte); font-size: 12px; line-height: 1.4;
   pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
+
+/* Petits ajouts de l'onglet Effets */
+.fx-badge { margin-left: 6px; padding: 1px 5px; border-radius: 4px; background: #1E3A4A; color: #8BD3F5; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; vertical-align: middle; }
+.fx-calcul { font-size: 11px; color: var(--violet-clair); animation: clignote 1.2s infinite; }

@@ -29,8 +29,9 @@ export class Panneau {
     this.onglets.forEach((onglet) => {
       onglet.addEventListener('click', () => this.ouvrir(onglet.dataset.onglet));
     });
-    surChangement((type) => {
+    surChangement((type, details) => {
       // On ne redessine pas pendant qu'on tourne un bouton (sinon il perdrait la souris)
+      if (type === 'projet' && details?.leger) return;
       if (this.geleJusqua > performance.now()) return;
       if (['projet', 'charge', 'selection', 'traitement'].includes(type)) this.rendre();
     });
@@ -60,7 +61,13 @@ export class Panneau {
   rendre() {
     const module = this.modules[this.actuel];
     if (module) {
+      // On retient l'élément qui avait le focus (clavier) pour le lui rendre après le redessin
+      const actif = document.activeElement;
+      const libelle = this.contenu.contains(actif) ? actif.getAttribute('aria-label') : null;
+      const defilement = this.contenu.scrollTop; // on garde l'endroit où on avait fait défiler
       module.rendre(this.contenu);
+      this.contenu.scrollTop = defilement;
+      if (libelle) this.contenu.querySelector(`[aria-label="${CSS.escape(libelle)}"]`)?.focus();
     } else {
       this.contenu.innerHTML = '<p class="texte-aide"></p>';
       this.contenu.firstChild.textContent = A_VENIR[this.actuel];
