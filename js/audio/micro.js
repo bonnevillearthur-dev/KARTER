@@ -1,0 +1,233 @@
+/* =====================================================================
+   micro.js — le micro : ouverture, niveau, capture et retour casque
+   ---------------------------------------------------------------------
+   Câblage :
+
+   micro → gain d'entrée ─┬─► analyseur (pour le vumètre)
+                          ├─► enregistreur (le son BRUT est enregistré, sans effets)
+                          └─► [autotune en direct] → effets de la piste → retour casque → sortie
+
+   On enregistre la voix "sèche" : les effets sont appliqués ensuite,
+   et on peut donc les changer à tout moment sans réenregistrer.
+   ===================================================================== */
+
+import { obtenirContexte, obtenirSortie } from './moteur.js';
+import { creerChainePiste, creerBusEffets } from './graphe.js';
+import { etat } from '../etat/etat.js';
+
+const CLE_REGLAGES = 'karter-reglages-micro';
+
+/** Réglages du micro, gardés dans le navigateur d'une session à l'autre. */
+export const reglagesMicro = (() => {
+  const defaut = { appareil: null, gain: 1, latenceManuelleMs: 0, teste: false };
+  try {
+    return { ...defaut, ...JSON.parse(localStorage.getItem(CLE_REGLAGES) || '{}') };
+  } catch {
+    return defaut;
+  }
+})();
+
+export function sauverReglagesMicro() {
+  try { localStorage.setItem(CLE_REGLAGES, JSON.stringify(reglagesMicro)); } catch { /* navigation privée : tant pis */ }
+}
+
+let flux = null;          // le flux du micro (MediaStream)
+let source = null;
+let gainEntree = null;
+let analyseur = null;
+let enregistreur = null;  // le nœud AudioWorklet
+let monitor = null;       // la chaîne du retour casque
+let workletCharge = false;
+let capture = null;       // l'enregistrement en cours : { morceaux, tempsDebut, … }
+
+export function microOuvert() {
+  return flux !== null;
+}
+
+/**
+ * Ouvre le micro (le navigateur demande l'autorisation la première fois).
+ * Renvoie true si tout va bien, sinon un message d'erreur clair.
+ */
+export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
+  const ctx = obtenirContexte();
+  if (ctx.state === 'suspended') await ctx.resume();
+  fermerMicro();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return { ok: false, message: 'Ton navigateur ne permet pas d\'utiliser le micro. Utilise Chrome ou Edge, à l\'adresse http://localhost.' };
+  }
+  try {
+    flux = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: appareil ? { exact: appareil } : undefined,
+        // On coupe les "améliorations" du navigateur : elles abîment la voix chantée
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1,
+      },
+    });
+  } catch (erreur) {
+    flux = null;
+    if (appareil && erreur.name === 'OverconstrainedError') return ouvrirMicro(null); // micro débranché : on prend celui par défaut
+    const messages = {
+      NotAllowedError: 'Tu as refusé l\'accès au micro. Clique sur le cadenas à gauche de l\'adresse, autorise le micro, puis recharge la page.',
+      NotFoundError: 'Aucun micro trouvé. Branche ton micro USB (ou ton casque-micro) puis réessaie.',
+      NotReadableError: 'Le micro est déjà utilisé par un autre logiciel (Discord, Teams…). Ferme-le puis réessaie.',
+    };
+    return { ok: false, message: messages[erreur.name] ?? `Impossible d'ouvrir le micro (${erreur.message}).` };
+  }
+
+  if (!workletCharge) {
+    await ctx.audioWorklet.addModule(new URL('./worklets/enregistreur-worklet.js', import.meta.url));
+    await chargerWorkletAutotune(ctx);
+    workletCharge = true;
+  }
+
+  source = ctx.createMediaStreamSource(flux);
+  gainEntree = ctx.createGain();
+  gainEntree.gain.value = reglagesMicro.gain;
+  analyseur = ctx.createAnalyser();
+  analyseur.fftSize = 2048;
+  enregistreur = new AudioWorkletNode(ctx, 'karter-enregistreur', { numberOfInputs: 1, numberOfOutputs: 0 });
+
+  source.connect(gainEntree);
+  gainEntree.connect(analyseur);
+  gainEntree.connect(enregistreur);
+  enregistreur.port.onmessage = (e) => recevoirCapture(e.data);
+
+  creerMonitor(ctx);
+  // On retient le micro utilisé
+  const piste = flux.getAudioTracks()[0];
+  reglagesMicro.appareil = piste?.getSettings().deviceId ?? null;
+  sauverReglagesMicro();
+  return { ok: true, nom: piste?.label || 'Micro' };
+}
+
+export function fermerMicro() {
+  flux?.getTracks().forEach((t) => t.stop());
+  try { source?.disconnect(); gainEntree?.disconnect(); } catch { /* rien */ }
+  if (monitor) { monitor.sortie.disconnect(); monitor = null; }
+  flux = source = gainEntree = analyseur = enregistreur = null;
+}
+
+/** La liste des micros branchés (les noms n'apparaissent qu'après l'autorisation). */
+export async function listerMicros() {
+  const appareils = await navigator.mediaDevices.enumerateDevices();
+  return appareils.filter((a) => a.kind === 'audioinput').map((a, i) => ({ id: a.deviceId, nom: a.label || `Micro ${i + 1}` }));
+}
+
+export function reglerGain(gain) {
+  reglagesMicro.gain = gain;
+  if (gainEntree) gainEntree.gain.setTargetAtTime(gain, obtenirContexte().currentTime, 0.02);
+  sauverReglagesMicro();
+}
+
+/** Niveau actuel (pic) entre 0 et 1, APRÈS le gain d'entrée. */
+export function niveauMicro() {
+  if (!analyseur) return 0;
+  const echantillons = new Float32Array(analyseur.fftSize);
+  analyseur.getFloatTimeDomainData(echantillons);
+  let pic = 0;
+  for (const v of echantillons) pic = Math.max(pic, Math.abs(v));
+  return Math.min(1, pic);
+}
+
+/**
+ * Latence totale estimée (en secondes) entre "j'entends le son" et "le micro l'a capté".
+ * = latence de sortie (carte son → casque) + latence d'entrée (micro → carte son) + réglage manuel.
+ */
+export function latenceTotale() {
+  const ctx = obtenirContexte();
+  const sortie = (ctx.baseLatency || 0) + (ctx.outputLatency || 0);
+  const entree = flux?.getAudioTracks()[0]?.getSettings().latency ?? 0.01;
+  return Math.max(0, sortie + entree + reglagesMicro.latenceManuelleMs / 1000);
+}
+
+/* ---------------------------- Capture ---------------------------- */
+
+export function demarrerCapture() {
+  capture = { morceaux: [], tempsDebut: null, pic: 0, saturations: 0, fin: null };
+  enregistreur.port.postMessage('demarrer');
+}
+
+/** Arrête la capture et renvoie { echantillons: Float32Array, tempsDebut, saturations }. */
+export function arreterCapture() {
+  return new Promise((resoudre) => {
+    capture.fin = () => {
+      const total = capture.morceaux.reduce((s, m) => s + m.length, 0);
+      const echantillons = new Float32Array(total);
+      let i = 0;
+      for (const m of capture.morceaux) { echantillons.set(m, i); i += m.length; }
+      const resultat = { echantillons, tempsDebut: capture.tempsDebut, saturations: capture.saturations };
+      capture = null;
+      resoudre(resultat);
+    };
+    enregistreur.port.postMessage('arreter');
+  });
+}
+
+function recevoirCapture(message) {
+  if (!capture) return;
+  if (message.type === 'debut') capture.tempsDebut = message.temps;
+  if (message.type === 'donnees') {
+    capture.morceaux.push(message.donnees);
+    // On compte les moments où le son sature (touche le maximum)
+    for (const v of message.donnees) if (Math.abs(v) >= 0.99) { capture.saturations++; break; }
+  }
+  if (message.type === 'fini') capture.fin?.();
+}
+
+/* ------------------------- Retour casque ------------------------- */
+
+let fabriqueAutotune = null;
+async function chargerWorkletAutotune(ctx) {
+  try {
+    await ctx.audioWorklet.addModule(new URL('./worklets/autotune-worklet.js', import.meta.url));
+    fabriqueAutotune = () => new AudioWorkletNode(ctx, 'karter-autotune', { outputChannelCount: [1] });
+  } catch {
+    fabriqueAutotune = null; // pas d'autotune en direct (le reste marche quand même)
+  }
+}
+
+function creerMonitor(ctx) {
+  const chaine = creerChainePiste(ctx);
+  const sortie = ctx.createGain();
+  sortie.gain.value = 0; // coupé par défaut
+  const bus = creerBusEffets(ctx, sortie, etat.projet.bpm);
+  chaine.sortie.connect(sortie);
+  chaine.envoiReverb.connect(bus.entreeReverb);
+  chaine.envoiEcho.connect(bus.entreeEcho);
+  sortie.connect(obtenirSortie());
+
+  const autotune = fabriqueAutotune ? fabriqueAutotune() : null;
+  const direct = ctx.createGain();
+  const viaAutotune = ctx.createGain();
+  gainEntree.connect(direct).connect(chaine.entree);
+  if (autotune) gainEntree.connect(autotune).connect(viaAutotune).connect(chaine.entree);
+  monitor = { chaine, sortie, bus, autotune, direct, viaAutotune };
+}
+
+/**
+ * Active / coupe le retour casque et applique les réglages de la piste.
+ * @param {boolean} actif
+ * @param {object|null} piste  la piste armée (pour ses effets et son autotune)
+ */
+export function reglerRetour(actif, piste) {
+  if (!monitor) return;
+  const ctx = obtenirContexte();
+  if (piste) {
+    monitor.chaine.appliquer(piste, 1);
+    monitor.bus.reglerTempo(etat.projet.bpm);
+    const autotuneDirect = Boolean(monitor.autotune && piste.autotune.actif && piste.autotune.direct);
+    monitor.direct.gain.setTargetAtTime(autotuneDirect ? 0 : 1, ctx.currentTime, 0.02);
+    monitor.viaAutotune.gain.setTargetAtTime(autotuneDirect ? 1 : 0, ctx.currentTime, 0.02);
+    monitor.autotune?.port.postMessage({
+      racine: etat.projet.tonalite.racine,
+      mode: etat.projet.tonalite.mode,
+      vitesse: piste.autotune.vitesse,
+      intensite: piste.autotune.intensite,
+      actif: autotuneDirect,
+    });
+  }
+  monitor.sortie.gain.setTargetAtTime(actif ? 1 : 0, ctx.currentTime, 0.03);
+}

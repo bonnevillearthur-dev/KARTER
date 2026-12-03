@@ -27,6 +27,9 @@ import { afficherMessage } from './ui/messages.js';
 import { activerRaccourcis } from './ui/raccourcis.js';
 import { activerBullesAide } from './ui/aide.js';
 import { actionsMontage } from './ui/montage.js';
+import { Enregistrement } from './audio/enregistrement.js';
+import { microOuvert, niveauMicro } from './audio/micro.js';
+import { ouvrirTestMicro } from './ui/test-micro.js';
 
 // Raccourci pratique : $('btn-lecture') au lieu de document.getElementById('btn-lecture')
 const $ = (id) => document.getElementById(id);
@@ -46,6 +49,18 @@ new Lecteur(transport);
 const timeline = new Timeline(transport);
 const panneau = new Panneau();
 const montage = actionsMontage(transport);
+const estActif = (id) => $(id).getAttribute('aria-pressed') === 'true';
+const enregistrement = new Enregistrement({
+  transport,
+  metronome,
+  decompteActif: () => estActif('btn-decompte'),
+  retourActif: () => estActif('btn-retour'),
+  surEtat: (enCours) => {
+    $('btn-rec').classList.toggle('en-cours', enCours);
+    $('texte-rec').textContent = enCours ? 'STOP' : 'REC';
+    $('tete-lecture').classList.toggle('enregistrement', enCours);
+  },
+});
 
 creerVumetre($('vumetre-micro'));
 creerVumetre($('vumetre-sortie'));
@@ -181,7 +196,9 @@ poignee.addEventListener('dblclick', () => {
   reglerHauteurPanneau(actuelle > window.innerHeight * 0.5 ? 310 : window.innerHeight - 260);
 });
 
-/* ---------- 8. Boutons pas encore codés ---------- */
+/* ---------- 8. Enregistrement et micro ---------- */
+$('btn-rec').addEventListener('click', () => enregistrement.basculer());
+$('message-micro').addEventListener('click', ouvrirTestMicro);
 $('btn-exporter').addEventListener('click', () => panneau.ouvrir('export'));
 
 /* ---------- 9. Mise à jour de l'affichage quand le projet change ---------- */
@@ -202,8 +219,9 @@ surChangement((type) => {
 
 /* ---------- 10. Les raccourcis clavier ---------- */
 activerRaccourcis({
-  espace: () => transport.basculer(),
-  entree: () => transport.stop(),
+  espace: () => (enregistrement.enCours ? enregistrement.arreter() : transport.basculer()),
+  entree: () => (enregistrement.enCours ? enregistrement.arreter() : transport.stop()),
+  r: () => enregistrement.basculer(),
   m: basculerMetronome,
   l: basculerBoucle,
   b: basculerNavigateur,
@@ -225,6 +243,24 @@ function formaterTemps(secondes) {
   return `${String(minutes).padStart(2, '0')}:${reste.toFixed(1).padStart(4, '0')}`;
 }
 
+/** Vumètre du micro + message "trop fort / trop faible" (on garde le pic affiché 1,2 s). */
+let picMaintenu = 0;
+let heurePic = 0;
+function majMicro() {
+  if (!microOuvert()) return;
+  const niveau = niveauMicro();
+  afficherNiveau($('vumetre-micro'), niveau);
+  const maintenant = performance.now();
+  if (niveau >= picMaintenu || maintenant - heurePic > 1200) { picMaintenu = niveau; heurePic = maintenant; }
+  const message = $('message-micro');
+  let texte = 'Micro : parle pour tester';
+  let classe = '';
+  if (picMaintenu >= 0.98) { texte = 'Trop fort : ça sature !'; classe = 'alerte'; }
+  else if (picMaintenu >= 0.75) { texte = 'Micro : un peu fort'; classe = 'attention'; }
+  else if (picMaintenu >= 0.04) { texte = 'Niveau du micro : parfait'; classe = 'ok'; }
+  if (message.textContent !== texte) { message.textContent = texte; message.className = `vumetre-message ${classe}`; }
+}
+
 let derniereMesure = '';
 function boucleAffichage() {
   const position = transport.position();
@@ -235,6 +271,7 @@ function boucleAffichage() {
 
   timeline.mettreAJour();
   afficherNiveau($('vumetre-sortie'), niveauSortie());
+  majMicro();
   $('indicateur-calcul').hidden = calculsEnCours() === 0;
   requestAnimationFrame(boucleAffichage);
 }
@@ -244,4 +281,4 @@ requestAnimationFrame(boucleAffichage);
 modifier('Démarrage', () => {}, { historique: false });
 
 // Pour les tests automatiques et la curiosité : on expose l'état dans la console (F12)
-window.karter = { etat, transport, timeline, panneau };
+window.karter = { etat, transport, timeline, panneau, enregistrement };
