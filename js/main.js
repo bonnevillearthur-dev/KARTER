@@ -2,83 +2,154 @@
    main.js — le point de départ de KARTER
    ---------------------------------------------------------------------
    C'est le "chef d'orchestre" : il crée chaque morceau de l'appli
-   (transport, métronome, timeline, panneau…) et branche les boutons
+   (transport, lecteur, timeline, panneau…) et branche les boutons
    de l'écran sur les bonnes actions.
 
    Organisation des fichiers :
+     js/etat/   → les données du projet, Annuler / Rétablir, la sauvegarde
      js/audio/  → tout ce qui produit ou traite du son
+     js/dsp/    → les calculs audio "purs" (analyse, autotune, nettoyage…)
      js/ui/     → tout ce qui concerne l'affichage et les boutons
    ===================================================================== */
 
+import { etat, modifier, surChangement, annuler, retablir, peutAnnuler, peutRetablir } from './etat/etat.js';
 import { Transport } from './audio/transport.js';
 import { Metronome } from './audio/metronome.js';
+import { Lecteur } from './audio/lecteur.js';
 import { niveauSortie } from './audio/moteur.js';
+import { importerFichierInstru } from './audio/instru.js';
+import { calculsEnCours } from './audio/traitement.js';
+import { NOMS_NOTES } from './dsp/gammes.js';
 import { Timeline } from './ui/timeline.js';
 import { Panneau } from './ui/panneau.js';
 import { creerVumetre, afficherNiveau } from './ui/vumetres.js';
 import { afficherMessage } from './ui/messages.js';
 import { activerRaccourcis } from './ui/raccourcis.js';
+import { activerBullesAide } from './ui/aide.js';
+import { actionsMontage } from './ui/montage.js';
 
 // Raccourci pratique : $('btn-lecture') au lieu de document.getElementById('btn-lecture')
 const $ = (id) => document.getElementById(id);
 
 /* ---------- 0. Ménage : l'ancienne appli muscu ----------
    L'ancienne appli installait un "service worker" qui gardait ses fichiers
-   en cache. Si ton navigateur l'a encore, on le désinstalle pour qu'il
-   n'affiche plus l'ancienne version. */
+   en cache. Si ton navigateur l'a encore, on le désinstalle. */
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then((liste) => liste.forEach((sw) => sw.unregister()));
-  if (window.caches) {
-    caches.keys().then((cles) => cles.filter((c) => c.startsWith('mon-coach')).forEach((c) => caches.delete(c)));
-  }
+  if (window.caches) caches.keys().then((cles) => cles.filter((c) => c.startsWith('mon-coach')).forEach((c) => caches.delete(c)));
 }
 
 /* ---------- 1. On crée les morceaux de l'appli ---------- */
 const transport = new Transport();
 const metronome = new Metronome(transport);
+new Lecteur(transport);
 const timeline = new Timeline(transport);
-new Panneau();
+const panneau = new Panneau();
+const montage = actionsMontage(transport);
 
 creerVumetre($('vumetre-micro'));
 creerVumetre($('vumetre-sortie'));
+activerBullesAide();
 
 /* ---------- 2. Les boutons du transport ---------- */
 $('btn-lecture').addEventListener('click', () => transport.lecture());
 $('btn-pause').addEventListener('click', () => transport.pause());
 $('btn-stop').addEventListener('click', () => transport.stop());
 
-// Le bouton Lecture reste "allumé" en violet pendant la lecture
 const majBoutonLecture = () => $('btn-lecture').classList.toggle('actif', transport.enLecture);
 ['lecture', 'pause', 'stop', 'fin'].forEach((evt) => transport.on(evt, majBoutonLecture));
-transport.on('fin', () => afficherMessage('Fin du projet atteinte. Appuie sur Stop pour revenir au début.'));
+transport.on('fin', () => afficherMessage('Fin du projet. Appuie sur Stop pour revenir au début.'));
 
-/* ---------- 3. Le tempo (BPM) ---------- */
+/* ---------- 3. Tempo et tonalité ---------- */
 const champBpm = $('champ-bpm');
 champBpm.addEventListener('change', () => {
-  const valeur = Number(champBpm.value);
+  const valeur = Math.round(Number(champBpm.value));
   if (!Number.isFinite(valeur) || valeur < 40 || valeur > 240) {
     afficherMessage('Le tempo doit être entre 40 et 240 BPM. La plupart des sons de rap sont entre 70 et 160.', 'erreur');
+    champBpm.value = etat.projet.bpm;
+    return;
   }
-  transport.changerBpm(valeur);
-  champBpm.value = transport.bpm; // on réaffiche la valeur réellement appliquée
+  modifier('Changer le tempo', (p) => { p.bpm = valeur; p.bpmDetecte = false; });
 });
-// Touche Entrée dans le champ : on valide et on rend la main au clavier
 champBpm.addEventListener('keydown', (e) => { if (e.key === 'Enter') champBpm.blur(); });
 
-/* ---------- 4. Le métronome ---------- */
+const choixTonalite = $('choix-tonalite');
+for (const mode of ['mineur', 'majeur']) {
+  NOMS_NOTES.forEach((nom, racine) => {
+    const option = document.createElement('option');
+    option.value = `${racine}-${mode}`;
+    option.textContent = `${nom} ${mode}`;
+    choixTonalite.appendChild(option);
+  });
+}
+choixTonalite.addEventListener('change', () => {
+  const [racine, mode] = choixTonalite.value.split('-');
+  modifier('Changer la tonalité', (p) => { p.tonalite = { racine: Number(racine), mode }; p.tonaliteDetectee = false; });
+});
+
+/* ---------- 4. Les bascules (métronome, décompte, boucle, retour casque) ---------- */
 function basculerMetronome() {
   const actif = metronome.basculer();
   $('btn-metronome').setAttribute('aria-pressed', String(actif));
-  $('etat-metronome').textContent = actif ? 'Activé' : 'Coupé';
 }
 $('btn-metronome').addEventListener('click', basculerMetronome);
 
-/* ---------- 5. Le navigateur repliable ---------- */
-// Petit bouton qui apparaît dans la timeline pour redéplier le navigateur
+function basculerBoucle() {
+  const b = etat.projet.boucle;
+  if (b.fin - b.debut < 0.2) {
+    // Pas encore de boucle : on en crée une de 4 mesures à partir de la tête de lecture
+    const mesure = 4 * 60 / etat.projet.bpm;
+    const debut = Math.floor(transport.position() / mesure) * mesure;
+    modifier('Activer la boucle', (p) => { p.boucle = { active: true, debut, fin: debut + 4 * mesure }; });
+    afficherMessage('Boucle de 4 mesures créée. Glisse sur la règle (les numéros de mesure) pour choisir un autre passage.');
+  } else {
+    modifier(b.active ? 'Couper la boucle' : 'Activer la boucle', (p) => { p.boucle.active = !p.boucle.active; });
+  }
+}
+$('btn-boucle').addEventListener('click', basculerBoucle);
+for (const id of ['btn-decompte', 'btn-retour']) {
+  $(id).addEventListener('click', () => $(id).setAttribute('aria-pressed', String($(id).getAttribute('aria-pressed') !== 'true')));
+}
+
+/* ---------- 5. Annuler / Rétablir ---------- */
+function faireAnnuler() {
+  const description = annuler();
+  afficherMessage(description ? `Annulé : ${description}` : 'Rien à annuler.');
+}
+function faireRetablir() {
+  const description = retablir();
+  afficherMessage(description ? `Rétabli : ${description}` : 'Rien à rétablir.');
+}
+$('btn-annuler').addEventListener('click', faireAnnuler);
+$('btn-retablir').addEventListener('click', faireRetablir);
+
+/* ---------- 6. Importer une instru (bouton ou glisser-déposer) ---------- */
+$('entree-instru').addEventListener('change', async (e) => {
+  const fichier = e.target.files[0];
+  e.target.value = ''; // pour pouvoir réimporter le même fichier
+  if (fichier) await importerFichierInstru(fichier);
+});
+
+const zoneDepot = $('zone-depot');
+let compteurSurvol = 0; // dragenter/dragleave se déclenchent sur chaque élément survolé : on compte
+const contientFichier = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+$('timeline').addEventListener('dragenter', (e) => { if (contientFichier(e)) { compteurSurvol++; zoneDepot.hidden = false; } });
+$('timeline').addEventListener('dragleave', (e) => { if (contientFichier(e) && --compteurSurvol <= 0) { compteurSurvol = 0; zoneDepot.hidden = true; } });
+$('timeline').addEventListener('dragover', (e) => { if (contientFichier(e)) e.preventDefault(); });
+$('timeline').addEventListener('drop', async (e) => {
+  if (!contientFichier(e)) return;
+  e.preventDefault();
+  compteurSurvol = 0;
+  zoneDepot.hidden = true;
+  const fichier = e.dataTransfer.files[0];
+  if (fichier) await importerFichierInstru(fichier);
+});
+
+/* ---------- 7. Navigateur repliable et panneau redimensionnable ---------- */
 const btnDeplier = document.createElement('button');
 btnDeplier.className = 'btn-mini btn-deplier';
 btnDeplier.setAttribute('aria-label', 'Déplier le navigateur');
-btnDeplier.title = 'Déplier le navigateur (B)';
+btnDeplier.dataset.aide = 'Déplier le navigateur (B)';
 btnDeplier.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 btnDeplier.hidden = true;
 $('timeline').appendChild(btnDeplier);
@@ -86,59 +157,91 @@ $('timeline').appendChild(btnDeplier);
 function basculerNavigateur() {
   const replie = $('app').classList.toggle('nav-replie');
   btnDeplier.hidden = !replie;
+  timeline.rendre();
 }
 $('btn-replier').addEventListener('click', basculerNavigateur);
 btnDeplier.addEventListener('click', basculerNavigateur);
 
-/* ---------- 6. Les boutons pas encore codés ----------
-   Plutôt qu'un bouton qui ne fait rien (frustrant !), on explique quand il arrivera. */
-$('btn-rec').addEventListener('click', () =>
-  afficherMessage('L\'enregistrement arrive à l\'étape 3. Avant, on pourra importer une instru (étape 2).'));
-$('btn-importer').addEventListener('click', () =>
-  afficherMessage('L\'import d\'instru arrive à l\'étape 2 : c\'est la prochaine !'));
-$('btn-exporter').addEventListener('click', () =>
-  afficherMessage('L\'export WAV / MP3 arrive à l\'étape 9.'));
-document.querySelectorAll('.nav-item').forEach((item) =>
-  item.addEventListener('click', () => afficherMessage('Les préréglages et les projets arrivent aux étapes 5 et 10.')));
-
-/* ---------- 7. Les raccourcis clavier ---------- */
-activerRaccourcis({
-  lectureOuPause: () => transport.basculer(),
-  stop: () => transport.stop(),
-  metronome: basculerMetronome,
-  navigateur: basculerNavigateur,
+// La poignée au-dessus du panneau : on la glisse pour changer sa hauteur
+const poignee = $('poignee-panneau');
+const reglerHauteurPanneau = (h) => {
+  const max = window.innerHeight - 260;
+  document.documentElement.style.setProperty('--hauteur-panneau', `${Math.max(150, Math.min(max, h))}px`);
+  panneau.redimensionne();
+};
+poignee.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const bouger = (ev) => reglerHauteurPanneau(window.innerHeight - ev.clientY);
+  const lacher = () => { window.removeEventListener('mousemove', bouger); window.removeEventListener('mouseup', lacher); };
+  window.addEventListener('mousemove', bouger);
+  window.addEventListener('mouseup', lacher);
+});
+poignee.addEventListener('dblclick', () => {
+  const actuelle = $('panneau').getBoundingClientRect().height;
+  reglerHauteurPanneau(actuelle > window.innerHeight * 0.5 ? 310 : window.innerHeight - 260);
 });
 
-/* ---------- 8. La boucle d'affichage ----------
+/* ---------- 8. Boutons pas encore codés ---------- */
+$('btn-exporter').addEventListener('click', () => panneau.ouvrir('export'));
+
+/* ---------- 9. Mise à jour de l'affichage quand le projet change ---------- */
+surChangement((type) => {
+  if (type === 'historique') {
+    $('btn-annuler').disabled = !peutAnnuler();
+    $('btn-retablir').disabled = !peutRetablir();
+  }
+  if (type === 'projet' || type === 'charge') {
+    const p = etat.projet;
+    if (document.activeElement !== champBpm) champBpm.value = p.bpm;
+    $('bpm-detecte').hidden = !p.bpmDetecte;
+    choixTonalite.value = `${p.tonalite.racine}-${p.tonalite.mode}`;
+    $('tonalite-detectee').hidden = !p.tonaliteDetectee;
+    $('btn-boucle').setAttribute('aria-pressed', String(p.boucle.active));
+  }
+});
+
+/* ---------- 10. Les raccourcis clavier ---------- */
+activerRaccourcis({
+  espace: () => transport.basculer(),
+  entree: () => transport.stop(),
+  m: basculerMetronome,
+  l: basculerBoucle,
+  b: basculerNavigateur,
+  c: montage.couper,
+  suppr: montage.supprimer,
+  'ctrl+d': montage.dupliquer,
+  'ctrl+z': faireAnnuler,
+  'ctrl+y': faireRetablir,
+});
+
+/* ---------- 11. La boucle d'affichage ----------
    requestAnimationFrame demande au navigateur d'appeler notre fonction
    juste avant chaque rafraîchissement de l'écran (environ 60 fois par seconde).
-   C'est là qu'on met à jour tout ce qui bouge : compteur, tête de lecture, vumètre. */
+   C'est là qu'on met à jour tout ce qui bouge : compteur, tête de lecture, vumètres. */
 function formaterTemps(secondes) {
-  const minutes = Math.floor(secondes / 60);
-  const reste = secondes - minutes * 60;
-  // padStart ajoute des zéros devant : 5 → "05"
+  const s = Math.max(0, secondes);
+  const minutes = Math.floor(s / 60);
+  const reste = s - minutes * 60;
   return `${String(minutes).padStart(2, '0')}:${reste.toFixed(1).padStart(4, '0')}`;
 }
 
-let derniereMesureAffichee = '';
+let derniereMesure = '';
 function boucleAffichage() {
-  transport.verifierFin();
-
   const position = transport.position();
   $('compteur-temps').textContent = formaterTemps(position);
-
   const { mesure, temps } = transport.mesureEtTemps(position);
   const texteMesure = `Mesure ${mesure} · temps ${temps}`;
-  if (texteMesure !== derniereMesureAffichee) { // on ne touche à l'écran que si ça change
-    $('compteur-mesure').textContent = texteMesure;
-    derniereMesureAffichee = texteMesure;
-  }
+  if (texteMesure !== derniereMesure) { $('compteur-mesure').textContent = texteMesure; derniereMesure = texteMesure; }
 
   timeline.mettreAJour();
   afficherNiveau($('vumetre-sortie'), niveauSortie());
-
+  $('indicateur-calcul').hidden = calculsEnCours() === 0;
   requestAnimationFrame(boucleAffichage);
 }
 requestAnimationFrame(boucleAffichage);
 
-afficherMessage('Bienvenue dans KARTER ! Appuie sur Espace pour lancer le métronome, ou sur ? pour voir les raccourcis.', 'info', 6000);
+// Premier affichage
+modifier('Démarrage', () => {}, { historique: false });
+
+// Pour les tests automatiques et la curiosité : on expose l'état dans la console (F12)
+window.karter = { etat, transport, timeline, panneau };

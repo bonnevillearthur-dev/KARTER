@@ -11,6 +11,8 @@
     2. à gauche  : le navigateur repliable (instrus, préréglages, projets)
     3. au centre : la timeline (règle des mesures, pistes, tête de lecture)
     4. en bas    : le panneau à onglets (Effets, Autotune, Notes, Mixage, Export)
+
+  Les attributs data-aide="…" contiennent le texte des bulles d'aide.
 -->
 <html lang="fr">
 <head>
@@ -41,17 +43,17 @@
       <div class="logo">KARTER</div>
 
       <div class="groupe">
-        <button class="btn-icone" id="btn-lecture" aria-label="Lecture (Espace)" title="Lecture (Espace)">
+        <button class="btn-icone" id="btn-lecture" aria-label="Lecture" data-aide="Lecture (Espace)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>
         </button>
-        <button class="btn-icone" id="btn-pause" aria-label="Pause (Espace)" title="Pause (Espace)">
+        <button class="btn-icone" id="btn-pause" aria-label="Pause" data-aide="Pause (Espace)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
         </button>
-        <button class="btn-icone" id="btn-stop" aria-label="Stop (retour au début)" title="Stop (retour au début)">
+        <button class="btn-icone" id="btn-stop" aria-label="Stop" data-aide="Stop : retour au début (Entrée)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
         </button>
-        <button class="btn-rec" id="btn-rec" title="Enregistrer (R)">
-          <span class="pastille"></span>REC
+        <button class="btn-rec" id="btn-rec" data-aide="Enregistrer sur la piste armée (R)">
+          <span class="pastille"></span><span id="texte-rec">REC</span>
         </button>
       </div>
 
@@ -61,36 +63,48 @@
       </div>
 
       <div class="groupe">
-        <label class="case-info">
-          <span class="case-titre">Tempo · BPM</span>
+        <label class="case-info" data-aide="Tempo du morceau, en battements par minute. Détecté tout seul quand tu importes une instru.">
+          <span class="case-titre">Tempo · BPM <em class="detecte" id="bpm-detecte" hidden>détecté</em></span>
           <input type="number" id="champ-bpm" min="40" max="240" value="92" aria-label="Tempo en battements par minute">
         </label>
-        <div class="case-info">
-          <span class="case-titre">Tonalité</span>
-          <span class="case-valeur" id="tonalite">—</span>
-        </div>
-        <button class="case-info case-bouton" id="btn-metronome" aria-pressed="true" title="Métronome (M)">
-          <span class="case-titre">Métronome</span>
-          <span class="case-valeur" id="etat-metronome">Activé</span>
+        <label class="case-info" data-aide="La tonalité de l'instru : elle sert à l'autotune et aux harmonies. Détectée toute seule à l'import.">
+          <span class="case-titre">Tonalité <em class="detecte" id="tonalite-detectee" hidden>détectée</em></span>
+          <select id="choix-tonalite" aria-label="Tonalité"></select>
+        </label>
+      </div>
+
+      <div class="groupe bascules">
+        <button class="btn-bascule" id="btn-metronome" aria-pressed="true" aria-label="Métronome" data-aide="Métronome : le tic-tac qui donne le tempo (M)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l4 18H5z"/><path d="M12 15l5-8"/></svg>
+        </button>
+        <button class="btn-bascule" id="btn-decompte" aria-pressed="true" aria-label="Décompte" data-aide="Décompte 1-2-3-4 avant d'enregistrer">
+          <span class="txt-bascule">1234</span>
+        </button>
+        <button class="btn-bascule" id="btn-boucle" aria-pressed="false" aria-label="Boucle" data-aide="Boucle : rejoue un passage en continu, pratique pour refaire un couplet (L). Glisse sur la règle pour choisir le passage.">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg>
+        </button>
+        <button class="btn-bascule" id="btn-retour" aria-pressed="true" aria-label="Retour casque" data-aide="Retour casque : t'entendre avec les effets pendant que tu enregistres">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1v-6h3zM3 19a2 2 0 002 2h1v-6H3z"/></svg>
         </button>
       </div>
 
-      <div class="vumetres" aria-label="Vumètres">
-        <div class="vumetre-ligne"><span>Micro</span><div class="vumetre" id="vumetre-micro"></div></div>
-        <div class="vumetre-ligne"><span>Sortie</span><div class="vumetre" id="vumetre-sortie"></div></div>
-        <div class="vumetre-message" id="message-micro">Micro : pas encore branché</div>
+      <div class="vumetres">
+        <div class="vumetre-ligne"><span>Micro</span><div class="vumetre" id="vumetre-micro" role="meter" aria-label="Niveau du micro"></div></div>
+        <div class="vumetre-ligne"><span>Sortie</span><div class="vumetre" id="vumetre-sortie" role="meter" aria-label="Niveau de sortie"></div></div>
+        <button class="vumetre-message" id="message-micro" data-aide="Cliquer pour lancer le test du micro">Micro : clique pour tester</button>
       </div>
 
       <div class="espace"></div>
 
       <div class="groupe">
-        <button class="btn-icone" id="btn-annuler" aria-label="Annuler (Ctrl+Z)" title="Annuler (Ctrl+Z)" disabled>
+        <span class="indicateur-calcul" id="indicateur-calcul" hidden>Calcul des effets…</span>
+        <button class="btn-icone" id="btn-annuler" aria-label="Annuler" data-aide="Annuler (Ctrl+Z)" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>
         </button>
-        <button class="btn-icone" id="btn-retablir" aria-label="Rétablir (Ctrl+Y)" title="Rétablir (Ctrl+Y)" disabled>
+        <button class="btn-icone" id="btn-retablir" aria-label="Rétablir" data-aide="Rétablir (Ctrl+Y)" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg>
         </button>
-        <button class="btn-principal" id="btn-exporter">
+        <button class="btn-principal" id="btn-exporter" data-aide="Exporter ton morceau en WAV ou MP3">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Exporter
         </button>
       </div>
@@ -100,44 +114,41 @@
     <aside class="navigateur" id="navigateur">
       <div class="nav-entete">
         <span class="nav-titre">Navigateur</span>
-        <button class="btn-mini" id="btn-replier" aria-label="Replier le navigateur" title="Replier le navigateur">
+        <button class="btn-mini" id="btn-replier" aria-label="Replier le navigateur" data-aide="Replier le navigateur (B)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
         </button>
       </div>
-      <div class="nav-contenu">
-        <section>
-          <h3>Mes instrus</h3>
-          <p class="nav-vide">Aucune instru pour l'instant.</p>
-        </section>
-        <section>
-          <h3>Préréglages</h3>
-          <button class="nav-item">Voix rap</button>
-          <button class="nav-item">Voix chant</button>
-          <button class="nav-item">Ad-libs</button>
-          <button class="nav-item">Téléphone</button>
-        </section>
-        <section>
-          <h3>Projets</h3>
-          <button class="nav-item actif">Nouveau projet</button>
-        </section>
-        <button class="btn-pointille" id="btn-importer">+ Importer une instru</button>
-      </div>
+      <div class="nav-contenu" id="nav-contenu"><!-- rempli par js/ui/navigateur.js --></div>
     </aside>
 
     <!-- ============ 3. TIMELINE ============ -->
     <main class="timeline" id="timeline">
-      <div class="regle-ligne">
-        <div class="regle-coin">Mesures</div>
-        <div class="regle" id="regle"></div>
+      <div class="defilement" id="defilement">
+        <div class="contenu-timeline" id="contenu-timeline">
+          <div class="regle-ligne">
+            <div class="regle-coin">
+              <button class="btn-zoom" id="btn-zoom-moins" aria-label="Dézoomer" data-aide="Dézoomer (Ctrl + molette)">−</button>
+              <button class="btn-zoom btn-zoom-texte" id="btn-zoom-ajuster" data-aide="Tout le morceau à l'écran">Ajuster</button>
+              <button class="btn-zoom" id="btn-zoom-plus" aria-label="Zoomer" data-aide="Zoomer (Ctrl + molette)">+</button>
+            </div>
+            <div class="regle" id="regle">
+              <div class="regle-mesures" id="regle-mesures" data-aide="Clique pour te déplacer. Glisse pour choisir le passage de la boucle."></div>
+              <div class="regle-marqueurs" id="regle-marqueurs" data-aide="Double-clique ici pour ajouter un marqueur (Intro, Couplet, Refrain…)"></div>
+            </div>
+          </div>
+          <div class="pistes" id="pistes"><!-- rempli par js/ui/pistes.js --></div>
+          <div class="tete-lecture" id="tete-lecture" aria-hidden="true"></div>
+        </div>
       </div>
-      <div class="pistes" id="pistes">
-        <!-- Les pistes seront ajoutées ici par js/ui/timeline.js -->
-        <div class="tete-lecture" id="tete-lecture" aria-hidden="true"></div>
+      <div class="zone-depot" id="zone-depot" hidden>
+        <strong>Lâche ton fichier ici</strong>
+        <span>MP3 ou WAV : il deviendra l'instru du projet</span>
       </div>
     </main>
 
     <!-- ============ 4. PANNEAU À ONGLETS ============ -->
-    <section class="panneau">
+    <section class="panneau" id="panneau">
+      <div class="poignee-panneau" id="poignee-panneau" role="separator" aria-label="Redimensionner le panneau" data-aide="Glisse pour agrandir ou réduire le panneau. Double-clic : agrandir au maximum."></div>
       <div class="onglets" role="tablist" id="onglets">
         <button role="tab" class="onglet" data-onglet="effets" aria-selected="true">Effets</button>
         <button role="tab" class="onglet" data-onglet="autotune" aria-selected="false">Autotune</button>
@@ -147,27 +158,45 @@
         <span class="espace"></span>
         <span class="astuce">Astuce : appuie sur <b>?</b> pour voir les raccourcis</span>
       </div>
-      <div class="panneau-contenu" id="panneau-contenu"></div>
+      <div class="panneau-contenu" id="panneau-contenu" role="tabpanel"></div>
     </section>
   </div>
 
-  <!-- Fenêtre de la liste des raccourcis (cachée par défaut) -->
+  <!-- Fichiers à ouvrir (cachés : on les déclenche depuis des boutons) -->
+  <input type="file" id="entree-instru" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" hidden>
+  <input type="file" id="entree-projet" accept=".karter" hidden>
+  <input type="file" id="entree-pochette" accept="image/jpeg,image/png" hidden>
+
+  <!-- Fenêtre de la liste des raccourcis -->
   <div class="fond-modal" id="modal-raccourcis" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titre-raccourcis">
       <h2 id="titre-raccourcis">Raccourcis clavier</h2>
       <dl class="liste-raccourcis">
         <dt><kbd>Espace</kbd></dt><dd>Lecture / pause</dd>
         <dt><kbd>Entrée</kbd></dt><dd>Stop (retour au début)</dd>
+        <dt><kbd>R</kbd></dt><dd>Enregistrer / arrêter l'enregistrement</dd>
+        <dt><kbd>L</kbd></dt><dd>Activer / couper la boucle</dd>
         <dt><kbd>M</kbd></dt><dd>Activer / couper le métronome</dd>
         <dt><kbd>B</kbd></dt><dd>Replier / déplier le navigateur</dd>
+        <dt><kbd>C</kbd></dt><dd>Couper le morceau sélectionné à la tête de lecture</dd>
+        <dt><kbd>Ctrl</kbd> + <kbd>D</kbd></dt><dd>Dupliquer le morceau sélectionné</dd>
+        <dt><kbd>Suppr</kbd></dt><dd>Supprimer le morceau sélectionné</dd>
+        <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>Annuler</dd>
+        <dt><kbd>Ctrl</kbd> + <kbd>Y</kbd></dt><dd>Rétablir</dd>
+        <dt><kbd>Ctrl</kbd> + <kbd>S</kbd></dt><dd>Sauvegarder maintenant</dd>
+        <dt><kbd>Alt</kbd> (en glissant)</dt><dd>Placement libre, sans aimant</dd>
         <dt><kbd>?</kbd></dt><dd>Afficher cette liste</dd>
-        <dt><kbd>Échap</kbd></dt><dd>Fermer cette fenêtre</dd>
       </dl>
-      <button class="btn-principal" id="btn-fermer-raccourcis">Fermer</button>
+      <div class="modal-boutons">
+        <button class="btn-secondaire" id="btn-revoir-tuto">Revoir le tuto</button>
+        <button class="btn-principal" id="btn-fermer-raccourcis">Fermer</button>
+      </div>
     </div>
   </div>
 
   <!-- Zone des petits messages (notifications) en bas à droite -->
   <div class="messages" id="messages" aria-live="polite"></div>
+  <!-- Bulle d'aide qui suit la souris -->
+  <div class="bulle-aide" id="bulle-aide" role="tooltip" hidden></div>
 </body>
 </html>

@@ -13,7 +13,8 @@
    ===================================================================== */
 
 import { obtenirContexte, obtenirSortie } from './moteur.js';
-import { TEMPS_PAR_MESURE } from './transport.js';
+import { TEMPS_PAR_MESURE } from '../etat/projet.js';
+import { etat, surChangement } from '../etat/etat.js';
 
 const INTERVALLE_MS = 25;    // fréquence à laquelle on vérifie (en millisecondes)
 const AVANCE_S = 0.1;        // jusqu'où on programme les clics à l'avance (en secondes)
@@ -33,7 +34,24 @@ export class Metronome {
     transport.on('fin', () => this.arreter());
     // Si on saute ailleurs ou qu'on change le tempo, on se recale
     transport.on('saut', () => this.recaler());
-    transport.on('tempo', () => this.recaler());
+    let dernierBpm = etat.projet.bpm;
+    surChangement(() => {
+      if (etat.projet.bpm !== dernierBpm) {
+        dernierBpm = etat.projet.bpm;
+        this.recaler();
+      }
+    });
+  }
+
+  /**
+   * Le décompte avant l'enregistrement : "nb" clics qui se terminent à "heureFin".
+   * Il est joué même si le métronome est coupé (c'est lui qui donne le départ).
+   */
+  jouerDecompte(heureFin, nb, dureeTemps) {
+    for (let i = 0; i < nb; i++) {
+      // false : ces clics ne sont pas annulés quand la lecture démarre
+      this.jouerClic(heureFin - (nb - i) * dureeTemps, i === 0, false);
+    }
   }
 
   basculer() {
@@ -99,7 +117,7 @@ export class Metronome {
    * Fabrique un "clic" : un son très court (30 ms) qui s'éteint vite.
    * Un oscillateur produit une note pure, un gain règle son volume dans le temps.
    */
-  jouerClic(heure, accent) {
+  jouerClic(heure, accent, annulable = true) {
     const ctx = obtenirContexte();
     const oscillateur = ctx.createOscillator();
     const volume = ctx.createGain();
@@ -115,6 +133,7 @@ export class Metronome {
     oscillateur.start(heure);
     oscillateur.stop(heure + 0.04);
 
+    if (!annulable) return;
     this.clicsProgrammes.push(oscillateur);
     // Une fois joué, on le retire de la liste
     oscillateur.onended = () => {

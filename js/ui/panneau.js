@@ -2,63 +2,72 @@
    panneau.js — le panneau à onglets en bas de l'écran
    ---------------------------------------------------------------------
    Un seul panneau, 5 onglets : on change le contenu sans changer de page.
-   À l'étape 1, chaque onglet explique ce qu'il contiendra et à quelle
-   étape il sera codé.
+   Chaque onglet est un petit module (dans js/ui/onglets/) qui sait :
+     - rendre(conteneur) : se dessiner dans le panneau ;
+     - (optionnel) redimensionne() : se redessiner si le panneau change de taille.
+   Quand le projet change, on redessine l'onglet ouvert.
    ===================================================================== */
 
-// Le contenu de chaque onglet. Plus tard, chaque onglet aura son propre fichier.
-const CONTENUS = {
-  effets: {
-    titre: 'Effets',
-    texte: 'Ici tu donneras du style à ta voix : préréglages en 1 clic (« Voix rap », « Voix chant »…), '
-      + 'gros boutons « Écho », « Grosse voix », « Voix plus régulière »… et un curseur « intensité » pour chaque effet.',
-    etape: 5,
-  },
-  autotune: {
-    titre: 'Autotune',
-    texte: 'Corrige la justesse de ta voix, du naturel au très marqué. La tonalité détectée sur ton instru '
-      + 'sera pré-remplie. Tu pourras l\'entendre en direct dans ton casque.',
-    etape: 6,
-  },
-  notes: {
-    titre: 'Notes',
-    texte: 'L\'éditeur de notes : tu verras la courbe de ta voix et tu pourras corriger chaque note à la souris '
-      + '(la déplacer, lisser le vibrato, la couper en deux…).',
-    etape: 7,
-  },
-  mixage: {
-    titre: 'Mixage',
-    texte: 'Règle le volume de chaque piste, regroupe tes backs et tes ad-libs, fais baisser l\'instru '
-      + 'quand tu rappes, et lance le mastering automatique.',
-    etape: 9,
-  },
-  export: {
-    titre: 'Export',
-    texte: 'Exporte ton morceau en WAV ou en MP3 (avec titre, artiste et pochette), ou chaque piste séparément.',
-    etape: 9,
-  },
+import { surChangement } from '../etat/etat.js';
+
+// Onglets pas encore codés : un texte qui explique ce qu'ils contiendront
+const A_VENIR = {
+  effets: 'Les effets arrivent à l\'étape 5.',
+  autotune: 'L\'autotune arrive à l\'étape 6.',
+  notes: 'L\'éditeur de notes arrive à l\'étape 7.',
+  mixage: 'Le mixage arrive à l\'étape 9.',
+  export: 'L\'export arrive à l\'étape 9.',
 };
 
 export class Panneau {
-  constructor() {
+  constructor(modules = {}) {
     this.contenu = document.getElementById('panneau-contenu');
     this.onglets = document.querySelectorAll('.onglet');
+    this.modules = modules;
+    this.actuel = 'effets';
 
     this.onglets.forEach((onglet) => {
       onglet.addEventListener('click', () => this.ouvrir(onglet.dataset.onglet));
     });
+    surChangement((type) => {
+      // On ne redessine pas pendant qu'on tourne un bouton (sinon il perdrait la souris)
+      if (this.geleJusqua > performance.now()) return;
+      if (['projet', 'charge', 'selection', 'traitement'].includes(type)) this.rendre();
+    });
+    this.geleJusqua = 0;
     this.ouvrir('effets');
   }
 
-  /** Affiche l'onglet demandé et met en valeur son bouton. */
+  /** Ajoute (ou remplace) le module d'un onglet. */
+  enregistrer(nom, module) {
+    this.modules[nom] = module;
+    if (nom === this.actuel) this.rendre();
+  }
+
+  /** Empêche de redessiner pendant un court moment (pendant un glisser de bouton). */
+  geler(ms = 300) {
+    this.geleJusqua = performance.now() + ms;
+  }
+
   ouvrir(nom) {
+    this.actuel = nom;
     this.onglets.forEach((onglet) => {
       onglet.setAttribute('aria-selected', String(onglet.dataset.onglet === nom));
     });
-    const { titre, texte, etape } = CONTENUS[nom];
-    this.contenu.innerHTML = `
-      <h2 class="panneau-titre">${titre}</h2>
-      <p class="panneau-texte">${texte}</p>
-      <span class="badge-etape">Arrive à l'étape ${etape}</span>`;
+    this.rendre();
+  }
+
+  rendre() {
+    const module = this.modules[this.actuel];
+    if (module) {
+      module.rendre(this.contenu);
+    } else {
+      this.contenu.innerHTML = '<p class="texte-aide"></p>';
+      this.contenu.firstChild.textContent = A_VENIR[this.actuel];
+    }
+  }
+
+  redimensionne() {
+    this.modules[this.actuel]?.redimensionne?.();
   }
 }
