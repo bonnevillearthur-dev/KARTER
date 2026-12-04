@@ -23,7 +23,7 @@ const ETAPES = [
   { cible: '#btn-rec', titre: '5. Enregistre',
     texte: 'Appuie sur REC (ou R) : décompte 1-2-3-4, puis tu rappes. Re-appuie pour arrêter : ta prise se rejoue toute seule.' },
   { cible: '#panneau', titre: '6. Effets, autotune, notes, mixage',
-    texte: 'Tout se règle ici, sur la piste sélectionnée. Commence par un préréglage (Voix rap, Voix chant…) puis ajuste avec les boutons ronds.' },
+    texte: 'Tout se règle ici, sur la piste sélectionnée. Commence par un préréglage (Voix rap, Voix chant, Voix robot…) puis ajuste avec les boutons ronds. Le bouton orange « Avant / Après » (touche A) te fait entendre la différence.' },
   { cible: '#btn-exporter', titre: '7. Exporte',
     texte: 'En MP3 ou en WAV, avec titre, artiste et pochette. Ton projet, lui, se sauvegarde tout seul dans le navigateur.' },
   { cible: '#btn-annuler', titre: '8. Pas de stress',
