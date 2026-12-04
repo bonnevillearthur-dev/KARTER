@@ -10,6 +10,12 @@ Le cahier des charges complet est dans [PROMPT.md](PROMPT.md).
 KARTER utilise des « modules JavaScript ». Les navigateurs les bloquent si on
 ouvre `index.html` par un double-clic : il faut passer par un petit serveur local.
 
+**Le plus simple (Windows) :** double-clique sur **`lancer-karter.bat`**.
+Une fenêtre noire s'ouvre (laisse-la ouverte) et KARTER apparaît dans ton
+navigateur. Il faut juste que Python soit installé (gratuit, Microsoft Store).
+
+**À la main :**
+
 1. Ouvre un terminal dans le dossier du projet.
 2. Lance le serveur (Python est souvent déjà installé) :
    ```bash
@@ -18,6 +24,10 @@ ouvre `index.html` par un double-clic : il faut passer par un petit serveur loca
    (sur certains PC, c'est `python3` au lieu de `python`)
 3. Ouvre **Chrome** ou **Edge** à l'adresse : <http://localhost:8000>
 4. Pour arrêter le serveur : `Ctrl + C` dans le terminal.
+
+⚠️ Garde toujours la même adresse (`localhost:8000`) : le navigateur range
+les sauvegardes par adresse. Sur un autre port, tes projets n'apparaîtraient pas
+(ils ne sont pas perdus : reviens sur le port 8000).
 
 Au premier lancement, un **projet exemple** s'ouvre avec une **visite guidée**.
 Tu peux la revoir avec la touche `?` → « Revoir le tuto ».

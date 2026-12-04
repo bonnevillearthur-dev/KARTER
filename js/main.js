@@ -28,7 +28,7 @@ import { activerRaccourcis } from './ui/raccourcis.js';
 import { activerBullesAide } from './ui/aide.js';
 import { actionsMontage } from './ui/montage.js';
 import { Enregistrement } from './audio/enregistrement.js';
-import { microOuvert, niveauMicro } from './audio/micro.js';
+import { microOuvert, niveauMicro, fermerMicro } from './audio/micro.js';
 import { ouvrirTestMicro } from './ui/test-micro.js';
 import { activerPrisesTraitees, sonTraite } from './audio/prises-traitees.js';
 import { activerNavigateur } from './ui/navigateur.js';
@@ -315,6 +315,37 @@ requestAnimationFrame(boucleAffichage);
    - Si tu as déjà travaillé sur un projet : on le rouvre.
    - Tout premier lancement : projet exemple + visite guidée.
    - Sinon : un projet vide. */
+/* ------------------------- Garde-fous ------------------------- */
+
+// Un bug inattendu : on le signale gentiment (au plus un message toutes les 8 s),
+// le détail technique reste dans la console (F12) pour le corriger.
+let derniereErreur = -Infinity;
+function signalerErreur(raison) {
+  console.error('Erreur inattendue :', raison);
+  if (performance.now() - derniereErreur < 8000) return;
+  derniereErreur = performance.now();
+  afficherMessage('Petit souci interne. Si quelque chose ne répond plus : Ctrl+Z, ou recharge la page (F5) — ton projet est sauvegardé.', 'erreur', 8000);
+}
+window.addEventListener('error', (e) => signalerErreur(e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => signalerErreur(e.reason));
+
+// Micro débranché (ou coupé par Windows) : on arrête proprement, en gardant ce qui a été capté
+window.addEventListener('karter:micro-perdu', async () => {
+  if (enregistrement.enCours) await enregistrement.arreter();
+  fermerMicro();
+  afficherMessage('Le micro s\'est déconnecté. Rebranche-le puis refais le test du micro (clique sous les vumètres).', 'erreur', 10000);
+});
+
+// Navigateur trop ancien ou incomplet
+const manques = [
+  !window.AudioWorkletNode && 'l\'enregistrement',
+  !window.indexedDB && 'la sauvegarde automatique',
+  !window.OfflineAudioContext && 'l\'export',
+].filter(Boolean);
+if (manques.length) {
+  afficherMessage(`Ton navigateur ne gère pas ${manques.join(', ')}. Utilise Google Chrome ou Microsoft Edge à jour.`, 'erreur', 15000);
+}
+
 async function demarrer() {
   modifier('Démarrage', () => {}, { historique: false }); // premier affichage
   try {

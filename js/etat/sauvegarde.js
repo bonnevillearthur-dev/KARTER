@@ -99,6 +99,18 @@ function estVierge(projet) {
 /**
  * @param {{ forcer?: boolean }} options  forcer:true = sauver même un projet vierge (bouton "Nouveau")
  */
+/**
+ * Demande au navigateur de ne JAMAIS effacer nos sauvegardes tout seul
+ * (sinon, quand le disque est presque plein, il peut faire le ménage).
+ * Chrome accepte sans rien demander si le site est souvent utilisé.
+ */
+let stockageDemande = false;
+function demanderStockageDurable() {
+  if (stockageDemande) return;
+  stockageDemande = true;
+  navigator.storage?.persist?.().catch(() => { /* pas grave */ });
+}
+
 export async function sauvegarderMaintenant({ forcer = false } = {}) {
   if (desactivee) return false;
   const projet = etat.projet;
@@ -117,6 +129,7 @@ export async function sauvegarderMaintenant({ forcer = false } = {}) {
     await requete('projets', 'readwrite', (m) => m.put({ id: copie.id, nom: copie.nom, dateModif: copie.dateModif, projet: copie }));
     try { localStorage.setItem(CLE_DERNIER, copie.id); } catch { /* rien */ }
     notifier('sauvegarde');
+    demanderStockageDurable();
     return true;
   } catch (erreur) {
     console.error('Sauvegarde impossible :', erreur);

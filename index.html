@@ -198,5 +198,41 @@
   <div class="messages" id="messages" aria-live="polite"></div>
   <!-- Bulle d'aide qui suit la souris -->
   <div class="bulle-aide" id="bulle-aide" role="tooltip" hidden></div>
+
+  <!--
+    Écran "problème de démarrage". Ce petit script n'est PAS un module :
+    il marche même quand les modules sont bloqués. Il prévient si KARTER a
+    été ouvert par un double-clic sur index.html (adresse en file://), ou
+    si l'appli n'a pas démarré au bout de quelques secondes.
+  -->
+  <div id="ecran-probleme" hidden style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0B0A12;color:#E8E6F0;font-family:Inter,system-ui,sans-serif;padding:24px">
+    <div style="max-width:560px;background:#16141F;border:1px solid #7C5CFF;border-radius:14px;padding:28px 32px;box-shadow:0 0 40px rgba(124,92,255,.35)">
+      <div style="font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:.2em;color:#A78BFA;margin-bottom:12px">KARTER</div>
+      <h1 id="probleme-titre" style="font-size:20px;margin:0 0 12px"></h1>
+      <div id="probleme-texte" style="line-height:1.6;color:#B9B5C9"></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      function montrer(titre, html) {
+        document.getElementById('probleme-titre').textContent = titre;
+        document.getElementById('probleme-texte').innerHTML = html;
+        document.getElementById('ecran-probleme').hidden = false;
+      }
+      if (location.protocol === 'file:') {
+        montrer('Il faut lancer KARTER autrement',
+          '<p>Tu as ouvert <b>index.html</b> par un double-clic : le navigateur bloque alors une partie de KARTER (par sécurité).</p>' +
+          '<p><b>Le plus simple :</b> dans le dossier de KARTER, double-clique sur <b>lancer-karter.bat</b>. Ça ouvre KARTER tout seul dans ton navigateur.</p>' +
+          '<p>Sinon, dans un terminal ouvert dans le dossier : <code style="color:#5EC4F0">python -m http.server 8000</code>, puis va sur <b>http://localhost:8000</b> avec Chrome ou Edge.</p>');
+        return;
+      }
+      setTimeout(function () {
+        if (window.karter) return;
+        montrer('KARTER n\'a pas réussi à démarrer',
+          '<p>Ton navigateur est peut-être trop ancien. Utilise <b>Google Chrome</b> ou <b>Microsoft Edge</b> à jour.</p>' +
+          '<p>Si c\'est déjà le cas : recharge la page (<b>F5</b>). Si ça recommence, appuie sur <b>F12</b>, onglet « Console » : le message en rouge explique le problème.</p>');
+      }, 12000);
+    })();
+  </script>
 </body>
 </html>

@@ -98,6 +98,8 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
   creerMonitor(ctx);
   // On retient le micro utilisé
   const piste = flux.getAudioTracks()[0];
+  // "ended" : le micro a disparu (débranché, coupé par le système). main.js réagit.
+  piste?.addEventListener('ended', () => window.dispatchEvent(new CustomEvent('karter:micro-perdu')));
   reglagesMicro.appareil = piste?.getSettings().deviceId ?? null;
   sauverReglagesMicro();
   return { ok: true, nom: piste?.label || 'Micro' };
