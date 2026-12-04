@@ -38,6 +38,9 @@ import { creerOngletNotes } from './ui/onglets/notes.js';
 import { creerOngletMixage } from './ui/onglets/mixage.js';
 import { ongletExport, activerChoixPochette } from './ui/onglets/export.js';
 import { activerDucking } from './audio/ducking.js';
+import { activerSauvegardeAuto, ouvrirDernierProjet, sauvegarderMaintenant } from './etat/sauvegarde.js';
+import { activerProjets, ouvrirProjetExemple } from './ui/projets.js';
+import { lancerTuto, tutoDejaVu } from './ui/tuto.js';
 
 // Raccourci pratique : $('btn-lecture') au lieu de document.getElementById('btn-lecture')
 const $ = (id) => document.getElementById(id);
@@ -67,6 +70,8 @@ const panneau = new Panneau({
   export: ongletExport,
 });
 activerNavigateur();
+activerProjets(transport);
+activerSauvegardeAuto();
 const montage = actionsMontage(transport);
 const estActif = (id) => $(id).getAttribute('aria-pressed') === 'true';
 const enregistrement = new Enregistrement({
@@ -249,6 +254,16 @@ activerRaccourcis({
   'ctrl+d': montage.dupliquer,
   'ctrl+z': faireAnnuler,
   'ctrl+y': faireRetablir,
+  'ctrl+s': async () => {
+    const ok = await sauvegarderMaintenant();
+    afficherMessage(ok
+      ? 'Projet sauvegardé dans le navigateur. Pour une copie en fichier : « Enregistrer… » dans le navigateur à gauche.'
+      : 'Sauvegarde impossible : enregistre ton projet en fichier .karter (navigateur à gauche).', ok ? 'succes' : 'erreur');
+  },
+});
+document.getElementById('btn-revoir-tuto').addEventListener('click', () => {
+  document.getElementById('modal-raccourcis').hidden = true;
+  lancerTuto();
 });
 
 /* ---------- 11. La boucle d'affichage ----------
@@ -296,8 +311,25 @@ function boucleAffichage() {
 }
 requestAnimationFrame(boucleAffichage);
 
-// Premier affichage
-modifier('Démarrage', () => {}, { historique: false });
+/* ---------- 12. Démarrage ----------
+   - Si tu as déjà travaillé sur un projet : on le rouvre.
+   - Tout premier lancement : projet exemple + visite guidée.
+   - Sinon : un projet vide. */
+async function demarrer() {
+  modifier('Démarrage', () => {}, { historique: false }); // premier affichage
+  try {
+    if (await ouvrirDernierProjet()) return;
+    if (!tutoDejaVu()) {
+      await ouvrirProjetExemple();
+      lancerTuto();
+      return;
+    }
+  } catch (erreur) {
+    console.error('Démarrage :', erreur);
+  }
+  await sauvegarderMaintenant();
+}
+demarrer();
 
 // Pour les tests automatiques et la curiosité : on expose l'état dans la console (F12)
 window.karter = { etat, transport, timeline, panneau, enregistrement };

@@ -541,3 +541,8 @@ kbd {
 .bouton-rond.petit, .bouton-rond.petit svg { width: 40px; height: 40px; }
 .automation { overflow-y: auto; gap: 6px; }
 .automation-canvas { min-height: 72px; }
+
+/* Navigateur : actions du projet */
+.nav-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.btn-mini-texte { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--ligne-2); background: var(--surface-2); color: #C9C4D6; font-size: 11px; font-weight: 600; }
+.btn-mini-texte:hover { border-color: var(--violet); color: var(--texte); }
