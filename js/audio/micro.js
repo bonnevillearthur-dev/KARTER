@@ -224,14 +224,20 @@ export function reglerRetour(actif, piste) {
     monitor.chaine.appliquer(piste, 1);
     monitor.bus.reglerTempo(etat.projet.bpm);
     const autotuneDirect = Boolean(monitor.autotune && piste.autotune.actif && piste.autotune.direct);
-    monitor.direct.gain.setTargetAtTime(autotuneDirect ? 0 : 1, ctx.currentTime, 0.02);
-    monitor.viaAutotune.gain.setTargetAtTime(autotuneDirect ? 1 : 0, ctx.currentTime, 0.02);
+    // Le vocodeur s'entend aussi en direct (même petit module que l'autotune)
+    const voc = piste.effets.vocodeur;
+    const vocodeurDirect = Boolean(monitor.autotune && voc?.actif);
+    const viaModule = autotuneDirect || vocodeurDirect;
+    monitor.direct.gain.setTargetAtTime(viaModule ? 0 : 1, ctx.currentTime, 0.02);
+    monitor.viaAutotune.gain.setTargetAtTime(viaModule ? 1 : 0, ctx.currentTime, 0.02);
     monitor.autotune?.port.postMessage({
       racine: etat.projet.tonalite.racine,
       mode: etat.projet.tonalite.mode,
       vitesse: piste.autotune.vitesse,
       intensite: piste.autotune.intensite,
       actif: autotuneDirect,
+      vocodeur: vocodeurDirect ? { actif: true, valeur: voc.valeur, style: voc.style } : null,
+      demiTons: piste.effets.pitch.actif ? piste.effets.pitch.demiTons : 0,
     });
   }
   monitor.sortie.gain.setTargetAtTime(actif ? 1 : 0, ctx.currentTime, 0.03);

@@ -59,7 +59,7 @@ const CARTES = [
     aide: 'Ajoute des voix qui chantent les notes de l\'accord, dans la tonalité du morceau. Le bouton règle leur volume.' },
   { cle: 'vocodeur', nom: 'Vocodeur', terme: 'Vocoder · voix de synthé', calcul: true, couleur: '#F472B6',
     format: (v) => `${v} %`,
-    aide: 'Ta voix fait « parler » un synthé qui joue tes notes dans la gamme du morceau : voix de robot électro. Le bouton dose le mélange voix / synthé. Marche mieux sur du chant que sur du rap très parlé.' },
+    aide: 'Ta voix fait « parler » un synthé qui joue tes notes dans la gamme du morceau : voix de robot électro. Le bouton dose le mélange voix / synthé. Marche mieux sur du chant que sur du rap très parlé. Tu l\'entends aussi en direct dans le casque.' },
 ];
 
 const STYLES_VOCODEUR = [
