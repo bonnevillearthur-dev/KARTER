@@ -101,6 +101,8 @@ export class Transport {
 
   /** Déplace la tête de lecture (clic sur la règle, sur un marqueur…). */
   allerA(secondes) {
+    // Pendant un enregistrement, on ne saute pas ailleurs : la voix serait décalée
+    if (this.enregistre) return;
     this.positionDepart = Math.max(0, Math.min(secondes, this.sansFin ? Infinity : this.dureeTotale()));
     if (this.enLecture) this.heureDepart = obtenirContexte().currentTime + MARGE;
     this.emettre('saut');

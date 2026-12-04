@@ -20,6 +20,7 @@ import { telecharger, nomDeFichier } from '../audio/formats.js';
 import { ajouterSection, blocSection, ligneNav, rendreNavigateur } from './navigateur.js';
 import { demanderTexte, confirmer } from './dialogue.js';
 import { afficherMessage } from './messages.js';
+import { terminerEnregistrement } from '../audio/enregistrement.js';
 
 let transportRef = null;
 let cacheProjets = [];
@@ -32,9 +33,22 @@ async function rafraichirListes() {
 
 /* ------------------------------ Actions ------------------------------ */
 
-export async function nouveauProjetVide() {
+/**
+ * Avant de quitter le projet actuel : on termine l'enregistrement en cours,
+ * on arrête la lecture et on sauvegarde. Si la sauvegarde échoue, on prévient
+ * (sinon les derniers changements seraient perdus). Renvoie true pour continuer.
+ */
+async function quitterProjetActuel() {
+  await terminerEnregistrement();
   transportRef?.stop();
-  await sauvegarderMaintenant();
+  if (await sauvegarderMaintenant()) return true;
+  return confirmer('Sauvegarde impossible',
+    'Ton projet actuel n\'a pas pu être sauvegardé dans le navigateur. Si tu continues, tes derniers changements seront perdus. Conseil : annule, puis « Enregistrer… » pour en faire un fichier .karter.',
+    { bouton: 'Continuer quand même', danger: true });
+}
+
+export async function nouveauProjetVide() {
+  if (!(await quitterProjetActuel())) return;
   const projet = nouveauProjet('Nouveau projet');
   libererMemoire(projet);
   chargerProjet(projet);
@@ -45,8 +59,7 @@ export async function nouveauProjetVide() {
 }
 
 export async function ouvrirProjetExemple() {
-  transportRef?.stop();
-  await sauvegarderMaintenant();
+  if (!(await quitterProjetActuel())) return;
   afficherMessage('Création du projet exemple…', 'info', 2000);
   const { projet, sons } = await creerProjetExemple();
   for (const { id, buffer, fichier } of sons) {
@@ -62,7 +75,7 @@ export async function ouvrirProjetExemple() {
 
 async function ouvrir(id) {
   if (id === etat.projet.id) return;
-  transportRef?.stop();
+  if (!(await quitterProjetActuel())) return;
   const resultat = await ouvrirProjet(id);
   if (!resultat) { afficherMessage('Impossible d\'ouvrir ce projet.', 'erreur'); return; }
   afficherMessage(`Projet « ${etat.projet.nom} » ouvert.`, 'succes', 2500);
@@ -167,7 +180,7 @@ export function activerProjets(transport) {
     const fichier = e.target.files[0];
     e.target.value = '';
     if (!fichier) return;
-    transportRef?.stop();
+    if (!(await quitterProjetActuel())) return;
     try {
       const projet = await ouvrirFichierKarter(fichier);
       afficherMessage(`Projet « ${projet.nom} » ouvert depuis le fichier.`, 'succes');

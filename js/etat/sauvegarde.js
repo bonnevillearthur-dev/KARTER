@@ -20,6 +20,7 @@
    ===================================================================== */
 
 import { etat, surChangement, chargerProjet, notifier } from './etat.js';
+import { nouvelId } from './projet.js';
 import { obtenirContexte } from '../audio/moteur.js';
 
 const NOM_BASE = 'karter';
@@ -111,32 +112,49 @@ function demanderStockageDurable() {
   navigator.storage?.persist?.().catch(() => { /* pas grave */ });
 }
 
-export async function sauvegarderMaintenant({ forcer = false } = {}) {
+/**
+ * Les sauvegardes passent l'une après l'autre (jamais deux en même temps) :
+ * ainsi, "attendre la sauvegarde" avant de changer de projet est fiable.
+ */
+let fileSauvegardes = Promise.resolve(true);
+let enFile = 0; // nombre de sauvegardes demandées mais pas encore finies
+
+export function sauvegarderMaintenant(options = {}) {
+  enFile++;
+  const tour = fileSauvegardes.then(() => sauvegarder(options)).finally(() => { enFile--; });
+  fileSauvegardes = tour.catch(() => false);
+  return tour;
+}
+
+async function sauvegarder({ forcer = false } = {}) {
   if (desactivee) return false;
   const projet = etat.projet;
   if (!forcer && estVierge(projet) && !projetsConnus.has(projet.id)) { sale = false; return true; }
   projetsConnus.add(projet.id);
   sale = false;
   try {
-    const nouveaux = sonsDuProjet(projet).filter((id) => !sonsSauves.has(id));
-    for (const id of nouveaux) {
-      const entree = entreeSon(id, projet);
-      if (!entree) continue;
-      await requete('sons', 'readwrite', (m) => m.put(entree));
-      sonsSauves.add(id);
-    }
+    // On prépare TOUT avant la première attente : si on change de projet pendant l'écriture,
+    // les sons sont déjà copiés (ils ne peuvent plus disparaître de la mémoire en route)
+    const entrees = sonsDuProjet(projet).filter((id) => !sonsSauves.has(id)).map((id) => entreeSon(id, projet)).filter(Boolean);
     const copie = JSON.parse(JSON.stringify(projet));
+    const sauves = sonsSauves; // l'ensemble du projet en cours d'écriture (remplacé si on change de projet)
+    for (const entree of entrees) {
+      await requete('sons', 'readwrite', (m) => m.put(entree));
+      sauves.add(entree.id);
+    }
     await requete('projets', 'readwrite', (m) => m.put({ id: copie.id, nom: copie.nom, dateModif: copie.dateModif, projet: copie }));
-    try { localStorage.setItem(CLE_DERNIER, copie.id); } catch { /* rien */ }
+    if (copie.id === etat.projet.id) {
+      try { localStorage.setItem(CLE_DERNIER, copie.id); } catch { /* rien */ }
+    }
     notifier('sauvegarde');
     demanderStockageDurable();
     return true;
   } catch (erreur) {
     console.error('Sauvegarde impossible :', erreur);
-    sale = true;
+    if (projet === etat.projet) sale = true;
     if (erreur?.name === 'QuotaExceededError') {
       desactivee = true;
-      notifier('sauvegarde-erreur', 'Plus de place pour sauvegarder dans le navigateur. Enregistre ton projet en fichier .karter et supprime d\'anciens projets.');
+      notifier('sauvegarde-erreur', 'Plus de place pour sauvegarder dans le navigateur. Enregistre ton projet en fichier .karter (« Enregistrer… ») et supprime d\'anciens projets dans « Mes projets ».');
     }
     return false;
   }
@@ -148,7 +166,7 @@ export function activerSauvegardeAuto() {
     if (['projet', 'buffers', 'charge'].includes(type)) sale = true;
     if (type === 'charge') sonsSauves = new Set(); // nouveau projet : on revérifie ses sons
   });
-  setInterval(() => { if (sale) sauvegarderMaintenant(); }, 2000);
+  setInterval(() => { if (sale && enFile === 0) sauvegarderMaintenant(); }, 2000);
   // Dernière chance quand on ferme l'onglet (sans garantie : le navigateur n'attend pas)
   window.addEventListener('beforeunload', () => { if (sale) sauvegarderMaintenant(); });
 }
@@ -200,7 +218,7 @@ async function restaurerSon(entree) {
 export async function ouvrirProjet(id) {
   const enregistrement = await requete('projets', 'readonly', (m) => m.get(id));
   if (!enregistrement) return false;
-  if (sale) await sauvegarderMaintenant(); // on n'abandonne pas les changements du projet actuel
+  await fileSauvegardes; // une sauvegarde en cours se termine avant qu'on touche à la mémoire
   const projet = enregistrement.projet;
   projetsConnus.add(projet.id);
   const manquants = [];
@@ -234,10 +252,17 @@ export async function supprimerProjet(id) {
   const utilises = new Set();
   for (const r of restants ?? []) sonsDuProjet(r.projet).forEach((s) => utilises.add(s));
   sonsDuProjet(etat.projet).forEach((s) => utilises.add(s));
+  // Les sons encore en mémoire peuvent revenir avec Ctrl+Z (piste supprimée puis rétablie) : on les garde
+  for (const sonId of etat.buffers.keys()) utilises.add(sonId);
+  for (const sonId of etat.fichiers.keys()) utilises.add(sonId);
   const sons = await requete('sons', 'readonly', (m) => m.getAllKeys());
   for (const sonId of sons ?? []) {
-    if (!utilises.has(sonId)) await requete('sons', 'readwrite', (m) => m.delete(sonId));
+    if (utilises.has(sonId)) continue;
+    await requete('sons', 'readwrite', (m) => m.delete(sonId));
+    sonsSauves.delete(sonId); // s'il revient un jour, il sera réécrit
   }
+  // De la place a été libérée : la sauvegarde automatique peut reprendre
+  if (desactivee) { desactivee = false; sale = true; }
 }
 
 /* ------------------------- Fichier .karter ------------------------- */
@@ -283,7 +308,14 @@ export async function ouvrirFichierKarter(fichier) {
   if (magie !== MAGIE) throw new Error('Ce fichier n\'est pas un projet KARTER.');
   const tailleTexte = vue.getUint32(8, true);
   const { projet, sons } = JSON.parse(new TextDecoder().decode(new Uint8Array(octets, 12, tailleTexte)));
-  if (sale) await sauvegarderMaintenant();
+  await fileSauvegardes;
+  // Un projet avec le même identifiant existe déjà (ancienne copie de sécurité du même projet) :
+  // on l'ouvre comme une COPIE, pour ne jamais écraser la version du navigateur
+  const existant = await requete('projets', 'readonly', (m) => m.get(projet.id)).catch(() => null);
+  if (existant) {
+    projet.id = nouvelId('projet');
+    projet.nom = `${projet.nom} (copie du fichier)`;
+  }
   let position = 12 + tailleTexte;
   const ctx = obtenirContexte();
   for (const s of sons) {

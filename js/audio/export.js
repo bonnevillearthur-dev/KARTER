@@ -15,7 +15,7 @@
    ===================================================================== */
 
 import { etat } from '../etat/etat.js';
-import { finDuContenu } from '../etat/projet.js';
+import { priseActive, pisteAudible } from '../etat/projet.js';
 import { obtenirContexte } from './moteur.js';
 import { construireGraphe } from './graphe.js';
 import { sonsDuProjet } from './sons.js';
@@ -27,12 +27,23 @@ import { encoderWav, encoderMp3, creerZip, telecharger, nomDeFichier } from './f
  * @param {'tout'|'boucle'|'passage'} zone
  * @param {{ de?: number, a?: number }} passage  positions (s), par ex. deux marqueurs
  */
+/** Fin de ce qu'on ENTEND : l'instru (si elle n'est pas coupée) et les prises actives des pistes audibles. */
+function finAudible(p) {
+  let fin = 0;
+  if (p.instru && !p.instru.muet) fin = etat.buffers.get(p.instru.bufferId)?.duration ?? 0;
+  for (const piste of p.pistes) {
+    if (!pisteAudible(p, piste)) continue;
+    for (const clip of priseActive(piste)?.clips ?? []) fin = Math.max(fin, clip.debut + clip.duree);
+  }
+  return fin;
+}
+
 export function plageExport(zone, passage = {}) {
   const p = etat.projet;
   if (zone === 'boucle' && p.boucle.fin - p.boucle.debut > 0.2) return { debut: p.boucle.debut, fin: p.boucle.fin, queue: 0 };
   if (zone === 'passage' && passage.a > passage.de) return { debut: passage.de, fin: passage.a, queue: 0 };
   // Tout le morceau + 2 s pour laisser la réverb et l'écho s'éteindre
-  return { debut: 0, fin: Math.max(1, finDuContenu(p, etat.buffers)), queue: 2 };
+  return { debut: 0, fin: Math.max(1, finAudible(p)), queue: 2 };
 }
 
 /**
@@ -122,7 +133,8 @@ export async function exporterStems(reglages, etape) {
   const aRendre = [];
   if (projet.instru && !projet.instru.muet) aRendre.push({ nom: 'Instru', pistes: new Set(), instru: true });
   for (const piste of projet.pistes) {
-    if (!piste.muet && piste.prises.length) aRendre.push({ nom: piste.nom, pistes: new Set([piste.id]), instru: false });
+    const groupeCoupe = piste.groupe && projet.groupes[piste.groupe]?.muet;
+    if (!piste.muet && !groupeCoupe && priseActive(piste)?.clips.length) aRendre.push({ nom: piste.nom, pistes: new Set([piste.id]), instru: false });
   }
   if (aRendre.length === 0) throw new Error('Rien à exporter : pas d\'instru ni de piste enregistrée.');
   const fichiers = [];

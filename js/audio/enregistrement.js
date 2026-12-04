@@ -22,6 +22,18 @@ import { nouvelId } from '../etat/projet.js';
 import { afficherMessage } from '../ui/messages.js';
 import { ajouterPiste } from '../ui/pistes.js';
 
+let instance = null;
+
+/**
+ * Termine proprement l'enregistrement en cours (s'il y en a un) et attend
+ * que la prise soit rangée. À appeler AVANT de changer de projet.
+ */
+export async function terminerEnregistrement() {
+  if (!instance) return;
+  if (instance.enCours) await instance.arreter({ relecture: false });
+  else if (instance.arret) await instance.arret;
+}
+
 export class Enregistrement {
   /**
    * @param {object} options  { transport, metronome, decompteActif(), retourActif(), surEtat(enCours) }
@@ -29,6 +41,11 @@ export class Enregistrement {
   constructor(options) {
     Object.assign(this, options);
     this.enCours = null;
+    this.arret = null; // la promesse de l'arrêt en cours (pour pouvoir l'attendre)
+    instance = this;
+    // Stop / Pause (boutons à l'écran, changement de projet…) arrêtent aussi l'enregistrement
+    this.transport.on('pause', () => { if (this.enCours) this.arreter(); });
+    this.transport.on('stop', () => { if (this.enCours) this.arreter({ relecture: false }); });
   }
 
   basculer() {
@@ -69,21 +86,31 @@ export class Enregistrement {
     }
 
     const boucle = etat.projet.boucle;
-    const enBoucle = boucle.active && boucle.fin - boucle.debut > 0.5 && position >= boucle.debut && position < boucle.fin;
+    // Même règle que le transport (transport.js → surveiller) : si la tête est avant la fin de la
+    // boucle, la lecture finira par tourner en rond dedans → une prise par tour
+    const enBoucle = boucle.active && boucle.fin - boucle.debut > 0.2 && position < boucle.fin;
     this.enCours = { pisteId: piste.id, position, heureDepart, enBoucle, boucle: { ...boucle } };
 
     micro.demarrerCapture();
     micro.reglerRetour(this.retourActif(), piste);
     t.sansFin = !enBoucle;
+    t.enregistre = true; // bloque les sauts (clic sur la règle…) pendant la prise
     await t.lecture(heureDepart);
     this.surEtat(true);
   }
 
-  async arreter() {
+  /** @param {{ relecture?: boolean }} options  relecture = réécouter la prise juste après */
+  arreter(options = {}) {
+    if (!this.enCours) return this.arret ?? Promise.resolve();
+    this.arret = this.terminer(options).finally(() => { this.arret = null; });
+    return this.arret;
+  }
+
+  async terminer({ relecture = true } = {}) {
     const encours = this.enCours;
-    if (!encours) return;
     this.enCours = null;
     const t = this.transport;
+    t.enregistre = false;
     const ctx = obtenirContexte();
     const heureArret = ctx.currentTime;
     t.pause();
@@ -94,6 +121,7 @@ export class Enregistrement {
 
     const { echantillons, tempsDebut, saturations } = await micro.arreterCapture();
     if (heureArret < encours.heureDepart + 0.3 || tempsDebut === null) {
+      this.metronome.annulerDecompte();
       afficherMessage('Enregistrement annulé (arrêté pendant le décompte).');
       t.allerA(encours.position);
       return;
@@ -127,9 +155,13 @@ export class Enregistrement {
       segments.push({ donnees: voix, position: encours.position });
     }
 
-    // 5. On crée les prises
-    const piste = pisteParId(encours.pisteId);
-    if (!piste) return;
+    // 5. On crée les prises (si la piste a été supprimée entre-temps, on en crée une : rien n'est perdu)
+    let piste = pisteParId(encours.pisteId);
+    if (!piste) {
+      piste = ajouterPiste();
+      if (!piste) { afficherMessage('La piste a été supprimée pendant l\'enregistrement et aucune piste ne peut être ajoutée : prise perdue.', 'erreur', 9000); return; }
+      afficherMessage(`La piste d'origine a été supprimée : la prise est rangée sur « ${piste.nom} ».`, 'info', 7000);
+    }
     let numero = piste.prises.length;
     const nouvelles = segments.map(({ donnees, position }) => {
       const buffer = ctx.createBuffer(1, donnees.length, sr);
@@ -145,10 +177,16 @@ export class Enregistrement {
         clips: [{ id: nouvelId('clip'), bufferId, debut: position, offset: 0, duree: buffer.duration, nom: `Prise ${numero}` }],
       };
     });
+    // Prise active : le dernier tour COMPLET (le petit bout du tour interrompu ne compte pas)
+    let indexActif = nouvelles.length - 1;
+    if (encours.enBoucle && nouvelles.length > 1) {
+      const tour = encours.boucle.fin - encours.boucle.debut;
+      if (segments[indexActif].donnees.length / sr < tour * 0.9) indexActif--;
+    }
     modifier(nouvelles.length > 1 ? `Enregistrer ${nouvelles.length} prises` : 'Enregistrer une prise', (p) => {
       const x = p.pistes.find((pp) => pp.id === piste.id);
       x.prises.push(...nouvelles);
-      x.priseActive = nouvelles[nouvelles.length - 1].id;
+      x.priseActive = nouvelles[indexActif].id;
     });
     notifier('buffers');
 
@@ -161,7 +199,8 @@ export class Enregistrement {
     }
 
     // Relecture automatique : on réécoute depuis le début de la prise
-    t.allerA(segments[segments.length - 1].position);
+    if (!relecture) return;
+    t.allerA(segments[indexActif].position);
     t.lecture();
   }
 

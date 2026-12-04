@@ -26,6 +26,7 @@ export class Metronome {
     this.prochainTemps = 0;     // numéro du prochain temps à programmer (0, 1, 2…)
     this.minuterie = null;
     this.clicsProgrammes = [];  // pour pouvoir les annuler si on met pause
+    this.clicsDecompte = [];    // les clics du décompte (annulés seulement si on abandonne la prise)
 
     // Le métronome écoute le transport pour savoir quand démarrer / s'arrêter
     transport.on('lecture', () => this.demarrer());
@@ -50,8 +51,16 @@ export class Metronome {
   jouerDecompte(heureFin, nb, dureeTemps) {
     for (let i = 0; i < nb; i++) {
       // false : ces clics ne sont pas annulés quand la lecture démarre
-      this.jouerClic(heureFin - (nb - i) * dureeTemps, i === 0, false);
+      this.clicsDecompte.push(this.jouerClic(heureFin - (nb - i) * dureeTemps, i === 0, false));
     }
+  }
+
+  /** Coupe les clics du décompte pas encore joués (enregistrement arrêté pendant le décompte). */
+  annulerDecompte() {
+    for (const oscillateur of this.clicsDecompte) {
+      try { oscillateur.stop(); } catch { /* déjà joué */ }
+    }
+    this.clicsDecompte = [];
   }
 
   basculer() {
@@ -100,9 +109,13 @@ export class Metronome {
     while (true) {
       // À quelle heure (sur l'horloge audio) tombe le prochain temps ?
       const positionDuTemps = this.prochainTemps * t.dureeTemps();
-      if (positionDuTemps >= t.dureeTotale()) break; // fin du projet
+      // Fin du projet (sauf pendant un enregistrement : on peut dépasser la fin)
+      if (!t.sansFin && positionDuTemps >= t.dureeTotale()) break;
       const heure = t.heureDepart + (positionDuTemps - t.positionDepart);
       if (heure >= limite) break; // trop loin, on le programmera au prochain passage
+      // Temps situé AVANT le départ de la lecture (pendant le décompte) : on ne le joue pas,
+      // sinon il tomberait à contretemps du décompte
+      if (heure < t.heureDepart - 1e-3) { this.prochainTemps++; continue; }
 
       if (this.actif && heure >= ctx.currentTime - 0.01) {
         // Le 1er temps de chaque mesure est accentué (plus aigu) pour se repérer
@@ -133,11 +146,12 @@ export class Metronome {
     oscillateur.start(heure);
     oscillateur.stop(heure + 0.04);
 
-    if (!annulable) return;
+    if (!annulable) return oscillateur;
     this.clicsProgrammes.push(oscillateur);
     // Une fois joué, on le retire de la liste
     oscillateur.onended = () => {
       this.clicsProgrammes = this.clicsProgrammes.filter((o) => o !== oscillateur);
     };
+    return oscillateur;
   }
 }

@@ -53,16 +53,18 @@ export async function chargerInstru(octets, nom, type, { analyser = true } = {})
     p.instru = { bufferId, nom, volume: 0.85, muet: false };
   });
   notifier('buffers');
-  if (analyser) await analyserInstru(buffer);
+  if (analyser) await analyserInstru(buffer, bufferId);
   return true;
 }
 
 /** Détection du tempo et de la tonalité (dans le worker, l'écran reste fluide). */
-export async function analyserInstru(buffer) {
+export async function analyserInstru(buffer, bufferId = null) {
   afficherMessage('Analyse de l\'instru en cours : je cherche le tempo et la tonalité…', 'info', 3000);
   try {
     const canaux = copierCanaux(buffer);
     const resultat = await demanderCalcul('analyser-instru', { canaux, sampleRate: buffer.sampleRate }, canaux.map((c) => c.buffer));
+    // Entre-temps, l'import a été annulé (Ctrl+Z) ou on a changé de projet : on n'applique rien
+    if (bufferId && etat.projet.instru?.bufferId !== bufferId) return;
     // historique:false → un seul Ctrl+Z annule l'import ET la détection
     modifier('Tempo et tonalité détectés', (p) => {
       p.bpm = resultat.bpm;
