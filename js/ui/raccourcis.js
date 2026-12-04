@@ -8,7 +8,7 @@
 
 /**
  * @param {Object<string, Function>} actions
- *   clés : 'espace', 'entree', 'r', 'l', 'm', 'b', 'c', 'suppr', 'ctrl+z', 'ctrl+y', 'ctrl+d', 'ctrl+s', '?'
+ *   clés : 'espace', 'entree', 'r', 'l', 'm', 'b', 'c', 'a', 'suppr', 'ctrl+z', 'ctrl+y', 'ctrl+d', 'ctrl+s', '?'
  */
 export function activerRaccourcis(actions) {
   const modal = document.getElementById('modal-raccourcis');
@@ -38,7 +38,7 @@ export function activerRaccourcis(actions) {
       else if (e.key === 'Enter') nom = 'entree';
       else if (e.key === 'Delete' || e.key === 'Backspace') nom = 'suppr';
       else if (e.key === '?') nom = '?';
-      else if (['r', 'l', 'm', 'b', 'c'].includes(touche)) nom = touche;
+      else if (['r', 'l', 'm', 'b', 'c', 'a'].includes(touche)) nom = touche;
     }
     if (!nom || !actions[nom]) return;
     e.preventDefault(); // sinon Espace "clique" aussi sur le bouton qui a le focus, Ctrl+S ouvre "Enregistrer la page"…

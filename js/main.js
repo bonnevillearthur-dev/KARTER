@@ -12,7 +12,7 @@
      js/ui/     → tout ce qui concerne l'affichage et les boutons
    ===================================================================== */
 
-import { etat, modifier, surChangement, annuler, retablir, peutAnnuler, peutRetablir } from './etat/etat.js';
+import { etat, modifier, surChangement, annuler, retablir, peutAnnuler, peutRetablir, basculerComparaison } from './etat/etat.js';
 import { Transport } from './audio/transport.js';
 import { Metronome } from './audio/metronome.js';
 import { Lecteur } from './audio/lecteur.js';
@@ -250,6 +250,9 @@ activerRaccourcis({
   l: basculerBoucle,
   b: basculerNavigateur,
   c: montage.couper,
+  a: () => afficherMessage(basculerComparaison()
+    ? 'AVANT : tu entends la voix brute, sans aucun effet. Re-appuie sur A pour revenir.'
+    : 'APRÈS : tu entends la voix avec tous ses effets.', 'info', 3000),
   suppr: montage.supprimer,
   'ctrl+d': montage.dupliquer,
   'ctrl+z': faireAnnuler,

@@ -546,3 +546,8 @@ kbd {
 .nav-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .btn-mini-texte { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--ligne-2); background: var(--surface-2); color: #C9C4D6; font-size: 11px; font-weight: 600; }
 .btn-mini-texte:hover { border-color: var(--violet); color: var(--texte); }
+
+/* Bouton "Avant / Après" (onglet Effets) : orange quand on écoute la voix brute */
+.puce.bouton-ab { margin-left: auto; border-color: #F5A35C; color: #F5A35C; background: transparent; }
+.puce.bouton-ab:hover { border-color: #F5A35C; background: rgba(245, 163, 92, 0.1); }
+.puce.bouton-ab.active { background: #F5A35C; border-color: #F5A35C; color: #1A1206; box-shadow: 0 0 14px rgba(245, 163, 92, 0.55); }

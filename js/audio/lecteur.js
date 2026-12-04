@@ -10,7 +10,7 @@
 
 import { obtenirContexte, obtenirSortie } from './moteur.js';
 import { construireGraphe } from './graphe.js';
-import { sonsDuProjet } from './sons.js';
+import { sonsDuProjet, projetEcoute } from './sons.js';
 import { etat, surChangement } from '../etat/etat.js';
 import { priseActive } from '../etat/projet.js';
 
@@ -29,12 +29,12 @@ export class Lecteur {
 
     surChangement((type) => {
       if (type === 'traitement') this.versionSons++;
-      if (!this.graphe || !['projet', 'traitement', 'charge', 'buffers'].includes(type)) return;
+      if (!this.graphe || !['projet', 'traitement', 'charge', 'buffers', 'comparaison'].includes(type)) return;
       if (this.calculerSignature() !== this.signature) {
         // Le montage a changé : on relance la lecture là où on en est
         this.demarrer();
       } else {
-        this.graphe.mettreAJour(etat.projet);
+        this.graphe.mettreAJour(projetEcoute());
       }
     });
   }
@@ -49,7 +49,7 @@ export class Lecteur {
     return JSON.stringify([
       p.instru?.bufferId,
       p.pistes.map((piste) => [piste.id, piste.groupe, priseActive(piste)?.clips]),
-      p.automation, p.ducking.actif, this.versionSons,
+      p.automation, p.ducking.actif, this.versionSons, etat.comparaison,
     ]);
   }
 
@@ -61,7 +61,7 @@ export class Lecteur {
     const position = Math.max(0, t.positionDepart + (heure - t.heureDepart));
 
     const ancien = this.graphe;
-    this.graphe = construireGraphe(ctx, obtenirSortie(), etat.projet, sonsDuProjet(), { position, heure });
+    this.graphe = construireGraphe(ctx, obtenirSortie(), projetEcoute(), sonsDuProjet({ ecoute: true }), { position, heure });
     this.signature = this.calculerSignature();
     // L'ancien graphe s'arrête pile quand le nouveau démarre : aucun trou
     ancien?.arreter(heure);

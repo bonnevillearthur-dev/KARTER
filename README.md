@@ -44,6 +44,8 @@ Tu peux la revoir avec la touche `?` → « Revoir le tuto ».
 4. **Effets** (panneau du bas) : un préréglage (Voix rap, Voix chant…) puis
    ajuste avec les boutons ronds. **Autotune** et **Notes** pour la justesse.
    Pour une voix de robot électro : préréglage « Voix robot » (vocodeur).
+   Bouton **Avant / Après** (touche `A`) : réécoute ta voix brute pour
+   entendre ce que les effets apportent.
 5. **Mixage** : volumes, groupes, ducking, automation, mastering auto.
 6. **Export** : MP3 (titre, artiste, pochette) ou WAV, ou pistes séparées.
 

@@ -30,6 +30,8 @@ export const etat = {
   selection: { piste: null, clip: null, note: null },
   /** La piste "armée" pour l'enregistrement */
   pisteArmee: null,
+  /** Bouton "Avant / Après" : id de la piste qu'on écoute SANS effets (ou null). Jamais sauvegardé. */
+  comparaison: null,
 };
 
 const passe = [];
@@ -124,6 +126,7 @@ export function retablir() {
 /** Ouvre un autre projet (on repart avec un historique vide). */
 export function chargerProjet(projet) {
   etat.projet = completerProjet(projet);
+  etat.comparaison = null;
   passe.length = 0;
   futur.length = 0;
   etat.selection = { piste: projet.pistes[0]?.id ?? null, clip: null, note: null };
@@ -157,5 +160,17 @@ export function pisteSelectionnee() {
 
 export function selectionner(changements) {
   Object.assign(etat.selection, changements);
+  // L'écoute "Avant" ne concerne que la piste sélectionnée : on change de piste → retour à "Après"
+  if (etat.comparaison && changements.piste && changements.piste !== etat.comparaison) {
+    etat.comparaison = null;
+    notifier('comparaison');
+  }
   notifier('selection');
+}
+
+/** Bouton "Avant / Après" : écouter la piste sélectionnée sans aucun effet, puis avec. */
+export function basculerComparaison() {
+  etat.comparaison = etat.comparaison ? null : (pisteSelectionnee()?.id ?? null);
+  notifier('comparaison');
+  return etat.comparaison !== null;
 }

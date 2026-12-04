@@ -27,7 +27,7 @@ export class Panneau {
       // On ne redessine pas pendant qu'on tourne un bouton (sinon il perdrait la souris)
       if (type === 'projet' && details?.leger) return;
       if (this.geleJusqua > performance.now()) return;
-      if (['projet', 'charge', 'selection', 'traitement'].includes(type)) this.rendre();
+      if (['projet', 'charge', 'selection', 'traitement', 'comparaison'].includes(type)) this.rendre();
     });
     this.geleJusqua = 0;
     this.ouvrir('effets');

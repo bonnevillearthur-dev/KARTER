@@ -17,7 +17,7 @@
    les entendre. Les autres changent instantanément.
    ===================================================================== */
 
-import { etat, modifier, pisteSelectionnee } from '../../etat/etat.js';
+import { etat, modifier, pisteSelectionnee, basculerComparaison } from '../../etat/etat.js';
 import { effetsParDefaut } from '../../etat/projet.js';
 import { tousLesPrereglages, prereglageActuel, appliquerPrereglage, sauverPrereglagePerso } from '../../etat/prereglages.js';
 import { traitementEnAttente } from '../../audio/prises-traitees.js';
@@ -198,6 +198,16 @@ function barrePrereglages(piste) {
     modifier('Préréglage sauvé', () => {}, { historique: false }); // pour tout redessiner
   });
   zone.appendChild(sauver);
+
+  // Avant / Après : le meilleur moyen d'entendre ce que font les effets
+  const avant = etat.comparaison === piste.id;
+  const ab = document.createElement('button');
+  ab.className = `puce bouton-ab${avant ? ' active' : ''}`;
+  ab.textContent = avant ? 'Avant (sans effets)' : 'Avant / Après';
+  ab.setAttribute('aria-pressed', String(avant));
+  ab.dataset.aide = 'Écoute ta voix SANS aucun effet (brute), puis re-clique pour la réentendre AVEC. Raccourci : A. Lance la lecture pour comparer.';
+  ab.addEventListener('click', () => basculerComparaison());
+  zone.appendChild(ab);
 
   if (traitementEnAttente(piste)) {
     const calcul = document.createElement('span');

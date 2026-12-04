@@ -9,6 +9,26 @@
    ===================================================================== */
 
 import { etat } from '../etat/etat.js';
+import { effetsParDefaut } from '../etat/projet.js';
+
+/**
+ * Le projet tel qu'on doit l'ENTENDRE en direct : si le bouton "Avant / Après"
+ * est sur "Avant", la piste concernée perd tous ses effets (on garde son
+ * volume et son panoramique). Le vrai projet n'est pas modifié.
+ */
+export function projetEcoute(projet = etat.projet) {
+  if (!etat.comparaison) return projet;
+  return {
+    ...projet,
+    pistes: projet.pistes.map((piste) => {
+      if (piste.id !== etat.comparaison) return piste;
+      const effets = effetsParDefaut();
+      for (const e of Object.values(effets)) e.actif = false;
+      return { ...piste, effets };
+    }),
+    automation: projet.automation.filter((a) => a.pisteId !== etat.comparaison || a.parametre === 'volume'),
+  };
+}
 
 // Fonction remplacée par prises-traitees.js quand le traitement est disponible
 let fournisseurTraite = () => null;
@@ -19,11 +39,18 @@ export function definirFournisseurs({ traite, ducking }) {
   if (ducking) fournisseurDucking = ducking;
 }
 
-/** Les sons du projet, dans le format attendu par construireGraphe(). */
-export function sonsDuProjet() {
+/**
+ * Les sons du projet, dans le format attendu par construireGraphe().
+ * @param {{ ecoute?: boolean }} options  ecoute = lecture en direct : le bouton
+ *        "Avant / Après" peut alors faire jouer la prise brute (jamais à l'export).
+ */
+export function sonsDuProjet({ ecoute = false } = {}) {
   return {
     instru: etat.projet.instru ? etat.buffers.get(etat.projet.instru.bufferId) ?? null : null,
-    clip: (piste, clip) => fournisseurTraite(piste, clip.bufferId) ?? etat.buffers.get(clip.bufferId) ?? null,
+    clip: (piste, clip) => {
+      if (ecoute && etat.comparaison === piste.id) return etat.buffers.get(clip.bufferId) ?? null;
+      return fournisseurTraite(piste, clip.bufferId) ?? etat.buffers.get(clip.bufferId) ?? null;
+    },
     ducking: fournisseurDucking(),
   };
 }
