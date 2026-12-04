@@ -79,6 +79,19 @@ export const PREREGLAGES = [
     },
   },
   {
+    id: 'robot',
+    nom: 'Voix robot',
+    description: 'Vocodeur : ta voix fait parler un synthé, avec de l\'espace. Idéal sur un refrain chanté.',
+    effets: {
+      gate: { actif: true, valeur: 35 },
+      eq: { actif: true, graves: -2, mediums: 1, aigus: 2 },
+      compresseur: { actif: true, valeur: 55 },
+      reverb: { actif: true, valeur: 28 },
+      echo: { actif: true, valeur: 20 },
+      vocodeur: { actif: true, valeur: 80, style: 'robot' },
+    },
+  },
+  {
     id: 'naturel',
     nom: 'Naturel',
     description: 'Presque rien : juste un compresseur léger. Pour partir de zéro.',

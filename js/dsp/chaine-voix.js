@@ -11,7 +11,8 @@
      3. dé-esseur
      4. autotune + notes modifiées + pitch : UN SEUL passage de PSOLA
         (chaque passage abîme un tout petit peu le son : on les regroupe)
-     5. doublage et harmonies : de nouvelles voix ajoutées à gauche et à
+     5. vocodeur : la voix (déjà juste) fait "parler" un synthé
+     6. doublage et harmonies : de nouvelles voix ajoutées à gauche et à
         droite → le résultat devient stéréo
 
    Les effets "légers" (EQ, compresseur, réverb, écho, distorsion) restent
@@ -21,6 +22,7 @@
 import { reduireBruit, noiseGate, deEsser } from './nettoyage.js';
 import { decalerHauteur } from './psola.js';
 import { hauteurVoulue, ratiosDepuis, creerHarmonies, creerDoublage } from './autotune.js';
+import { vocoder } from './vocodeur.js';
 
 /**
  * @param {Float32Array} signal  la prise brute (mono)
@@ -36,7 +38,7 @@ export function traiterVoix(signal, sr, r, analyse) {
   if (r.gate) voix = noiseGate(voix, sr, r.gate);
   if (r.deesser) voix = deEsser(voix, sr, r.deesser);
 
-  const besoinHauteur = r.autotune || r.notes || r.pitch || r.harmonies || r.doublage;
+  const besoinHauteur = r.autotune || r.notes || r.pitch || r.harmonies || r.doublage || r.vocodeur;
   if (!besoinHauteur) return { canaux: [voix] };
 
   // 4 : autotune, notes et pitch
@@ -47,9 +49,11 @@ export function traiterVoix(signal, sr, r, analyse) {
   if (r.autotune || r.notes || demiTons) {
     principale = decalerHauteur(voix, sr, f0, pas, ratiosDepuis(f0, voulue, demiTons));
   }
+  // 5 : vocodeur (le synthé suit la note voulue, + le décalage "voix grave / aiguë")
+  if (r.vocodeur) principale = vocoder(principale, sr, voulue, pas, r.vocodeur, demiTons);
   if (!r.harmonies && !r.doublage) return { canaux: [principale] };
 
-  // 5 : doublage et harmonies (stéréo)
+  // 6 : doublage et harmonies (stéréo)
   const gauche = principale.slice();
   const droite = principale.slice();
   if (r.doublage) {

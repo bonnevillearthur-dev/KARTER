@@ -47,6 +47,7 @@ export function effetsParDefaut() {
     pitch: { actif: false, demiTons: 0 },       // voix plus grave / plus aiguë
     doublage: { actif: false, valeur: 50 },
     harmonies: { actif: false, valeur: 50, intervalle: 'tierce-haut' },
+    vocodeur: { actif: false, valeur: 75, style: 'robot' }, // 'robot', 'choeur' ou 'grave'
   };
 }
 
@@ -103,6 +104,26 @@ export function nouveauProjet(nom = 'Nouveau projet') {
     dateCreation: maintenant,
     dateModif: maintenant,
   };
+}
+
+/**
+ * Complète un projet créé avec une ancienne version de KARTER : les
+ * réglages ajoutés depuis (un nouvel effet, par exemple) prennent leur
+ * valeur par défaut. Sans ça, l'interface chercherait un effet absent.
+ */
+export function completerProjet(projet) {
+  const modele = nouveauProjet();
+  for (const cle of Object.keys(modele)) if (projet[cle] === undefined) projet[cle] = modele[cle];
+  for (const piste of projet.pistes) {
+    const effets = effetsParDefaut();
+    piste.effets ??= {};
+    // On reconstruit dans l'ordre par défaut (les préréglages comparent les réglages tels quels)
+    const complets = {};
+    for (const [cle, defaut] of Object.entries(effets)) complets[cle] = { ...defaut, ...(piste.effets[cle] ?? {}) };
+    piste.effets = complets;
+    piste.autotune = { ...autotuneParDefaut(), ...(piste.autotune ?? {}) };
+  }
+  return projet;
 }
 
 /* ---------------------- Petits calculs utiles ---------------------- */

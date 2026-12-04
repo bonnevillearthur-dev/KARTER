@@ -47,8 +47,9 @@ export function reglagesTraitement(piste, bufferId, projet = etat.projet) {
     pitch: e.pitch.actif && e.pitch.demiTons !== 0 ? e.pitch.demiTons : 0,
     doublage: e.doublage.actif ? e.doublage.valeur : 0,
     harmonies: e.harmonies.actif ? { valeur: e.harmonies.valeur, intervalle: e.harmonies.intervalle, ...tonalite } : null,
+    vocodeur: e.vocodeur?.actif ? { valeur: e.vocodeur.valeur, style: e.vocodeur.style, ...tonalite } : null,
   };
-  const actif = r.bruit || r.gate || r.deesser || r.autotune || r.notes || r.pitch || r.doublage || r.harmonies;
+  const actif = r.bruit || r.gate || r.deesser || r.autotune || r.notes || r.pitch || r.doublage || r.harmonies || r.vocodeur;
   return actif ? r : null;
 }
 

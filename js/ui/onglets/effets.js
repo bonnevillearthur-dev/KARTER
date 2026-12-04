@@ -11,7 +11,8 @@
    Chaque effet a un nom simple ET son vrai nom en petit, pour que tu
    apprennes le vocabulaire des studios au passage.
 
-   Les effets marqués "calcul" (nettoyage, pitch, doublage, harmonies)
+   Les effets marqués "calcul" (nettoyage, pitch, doublage, harmonies,
+   vocodeur)
    sont calculés sur toute la prise : il faut 1 à 3 secondes avant de
    les entendre. Les autres changent instantanément.
    ===================================================================== */
@@ -56,6 +57,15 @@ const CARTES = [
     aide: 'Simule une deuxième prise légèrement différente, à gauche et à droite : la voix paraît plus large.' },
   { cle: 'harmonies', nom: 'Harmonies', terme: 'Voix en accord (suit la tonalité)', calcul: true, couleur: '#F472B6',
     aide: 'Ajoute des voix qui chantent les notes de l\'accord, dans la tonalité du morceau. Le bouton règle leur volume.' },
+  { cle: 'vocodeur', nom: 'Vocodeur', terme: 'Vocoder · voix de synthé', calcul: true, couleur: '#F472B6',
+    format: (v) => `${v} %`,
+    aide: 'Ta voix fait « parler » un synthé qui joue tes notes dans la gamme du morceau : voix de robot électro. Le bouton dose le mélange voix / synthé. Marche mieux sur du chant que sur du rap très parlé.' },
+];
+
+const STYLES_VOCODEUR = [
+  { valeur: 'robot', texte: 'Robot', aide: 'Un synthé qui suit ta mélodie, note par note' },
+  { valeur: 'choeur', texte: 'Chœur', aide: 'Ta note + deux notes de l\'accord en dessous : un chœur de robots' },
+  { valeur: 'grave', texte: 'Grave', aide: 'Une et deux octaves plus bas : voix de géant' },
 ];
 
 const INTERVALLES = [
@@ -142,6 +152,10 @@ function carteEffet(piste, carte) {
   if (carte.cle === 'harmonies') {
     reglages.appendChild(puces(INTERVALLES, e.intervalle,
       (intervalle) => changerEffet(piste, 'harmonies', 'Intervalle des harmonies', (fx) => { fx.intervalle = intervalle; fx.actif = true; })));
+  }
+  if (carte.cle === 'vocodeur') {
+    reglages.appendChild(puces(STYLES_VOCODEUR, e.style,
+      (style) => changerEffet(piste, 'vocodeur', 'Style du vocodeur', (fx) => { fx.style = style; fx.actif = true; })));
   }
   if (reglages.children.length) el.appendChild(reglages);
   return el;

@@ -33,6 +33,7 @@ Tu peux la revoir avec la touche `?` → « Revoir le tuto ».
    En boucle (`L`), chaque tour devient une prise : choisis la meilleure.
 4. **Effets** (panneau du bas) : un préréglage (Voix rap, Voix chant…) puis
    ajuste avec les boutons ronds. **Autotune** et **Notes** pour la justesse.
+   Pour une voix de robot électro : préréglage « Voix robot » (vocodeur).
 5. **Mixage** : volumes, groupes, ducking, automation, mastering auto.
 6. **Export** : MP3 (titre, artiste, pochette) ou WAV, ou pistes séparées.
 
@@ -70,6 +71,7 @@ js/dsp/                 les calculs audio "purs"
   hauteur.js              détection de la note chantée (YIN)
   psola.js                changer la hauteur sans changer le rythme
   autotune.js             autotune, harmonies, doublage
+  vocodeur.js             le vocodeur (la voix fait parler un synthé)
   chaine-voix.js          l'ordre des traitements d'une prise
 
 js/ui/                  l'affichage
@@ -93,7 +95,7 @@ js/lib/lame.min.js      encodeur MP3 (voir Licences)
 - [x] Étape 8 : doublage, harmonies, pitch / distorsion
 - [x] Étape 9 : mixage, mastering, export
 - [x] Étape 10 : sauvegarde, fichier .karter, tuto, projet exemple
-- [ ] Plus tard : vocodeur
+- [x] Bonus : vocodeur (Robot, Chœur, Grave) + préréglage « Voix robot »
 
 ## Licences
 

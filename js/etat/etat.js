@@ -16,7 +16,7 @@
      - pile "futur"  : les états annulés (Ctrl+Y en reprend un)
    ===================================================================== */
 
-import { nouveauProjet } from './projet.js';
+import { nouveauProjet, completerProjet } from './projet.js';
 
 const LIMITE_HISTORIQUE = 100;
 
@@ -123,7 +123,7 @@ export function retablir() {
 
 /** Ouvre un autre projet (on repart avec un historique vide). */
 export function chargerProjet(projet) {
-  etat.projet = projet;
+  etat.projet = completerProjet(projet);
   passe.length = 0;
   futur.length = 0;
   etat.selection = { piste: projet.pistes[0]?.id ?? null, clip: null, note: null };
