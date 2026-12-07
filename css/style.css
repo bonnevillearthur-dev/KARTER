@@ -551,3 +551,8 @@ kbd {
 .puce.bouton-ab { margin-left: auto; border-color: #F5A35C; color: #F5A35C; background: transparent; }
 .puce.bouton-ab:hover { border-color: #F5A35C; background: rgba(245, 163, 92, 0.1); }
 .puce.bouton-ab.active { background: #F5A35C; border-color: #F5A35C; color: #1A1206; box-shadow: 0 0 14px rgba(245, 163, 92, 0.55); }
+
+/* Bouton Magie : le plus visible de la barre des préréglages (violet néon) */
+.puce.bouton-magie { border-color: #A78BFA; color: #fff; font-weight: 700; background: linear-gradient(135deg, #7C3AED, #C026D3); box-shadow: 0 0 14px rgba(167, 139, 250, 0.55); }
+.puce.bouton-magie:hover { filter: brightness(1.15); }
+.puce.bouton-magie:disabled { opacity: 0.7; cursor: progress; }

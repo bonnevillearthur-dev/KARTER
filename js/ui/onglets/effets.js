@@ -21,6 +21,7 @@ import { etat, modifier, pisteSelectionnee, basculerComparaison } from '../../et
 import { effetsParDefaut } from '../../etat/projet.js';
 import { tousLesPrereglages, prereglageActuel, appliquerPrereglage, sauverPrereglagePerso } from '../../etat/prereglages.js';
 import { traitementEnAttente } from '../../audio/prises-traitees.js';
+import { lancerMagie } from '../../audio/magie.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { demanderTexte } from '../dialogue.js';
 import { afficherMessage } from '../messages.js';
@@ -173,6 +174,26 @@ function barrePrereglages(piste) {
   libelle.className = 'petit-libelle';
   libelle.textContent = 'Préréglages :';
   zone.appendChild(libelle);
+
+  // Magie : analyse la prise et règle tout automatiquement (annulable avec Ctrl + Z)
+  const magie = document.createElement('button');
+  magie.className = 'puce bouton-magie';
+  magie.textContent = '✨ Magie';
+  magie.dataset.aide = 'KARTER écoute ta prise et règle tout seul : nettoyage, égaliseur, régularité, autotune (si tu chantes), volume face à l\'instru et mastering. Tu peux ensuite tout retoucher. Ctrl + Z pour annuler.';
+  magie.addEventListener('click', async () => {
+    magie.disabled = true;
+    magie.textContent = '✨ Écoute en cours…';
+    try {
+      const { resume, avertissements } = await lancerMagie();
+      afficherMessage(`Magie appliquée : ${resume.join(', ')}. (Ctrl + Z pour annuler)`, 'succes', 9000);
+      for (const a of avertissements) afficherMessage(a, 'erreur', 12000);
+    } catch (erreur) {
+      afficherMessage(erreur.message, 'erreur', 8000);
+      magie.disabled = false;
+      magie.textContent = '✨ Magie';
+    }
+  });
+  zone.appendChild(magie);
 
   const actuel = prereglageActuel(piste);
   for (const pr of tousLesPrereglages()) {
