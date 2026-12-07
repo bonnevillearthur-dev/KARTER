@@ -7,6 +7,14 @@
    - Glisser une note vers le haut / le bas : elle change de note
      (aimantée au demi-ton ; Alt = réglage libre).
    - Flèches ↑ ↓ : un demi-ton.
+   - Plusieurs notes : Ctrl (ou Maj) + clic pour ajouter / retirer une note,
+     ou trace un rectangle dans le vide pour en prendre plusieurs d'un coup.
+     Ctrl + A = tout sélectionner, Échap = tout désélectionner. Glisser,
+     flèches et Lissage s'appliquent alors à toutes les notes choisies.
+   - Allonger / raccourcir : attrape le bord gauche ou droit d'une note
+     (le curseur devient ↔) et tire. Les notes voisines ne sont pas chevauchées.
+     L'allongement agit sur les notes que tu as déplacées ou lissées : la
+     correction s'étend alors sur la voix, sans étirer le son.
    - Double-clic : la note revient comme tu l'as chantée.
    - Outil "Couper" : clique dans une note pour la couper en deux.
    - "Fusionner" : colle la note sélectionnée avec la suivante.
@@ -33,6 +41,28 @@ const MARGE_GAUCHE = 46;      // place pour les noms de notes
 let outil = 'deplacer';       // 'deplacer' ou 'couper'
 let vue = null;               // { bufferId, debut, fin } : la partie de la prise affichée
 let transportRef = null;
+
+/* ------------------------------------------------------------------ */
+/*                        Sélection de plusieurs notes                  */
+/* ------------------------------------------------------------------ */
+
+// Les notes sélectionnées (leurs identifiants). La note "principale"
+// (la dernière touchée) reste dans etat.selection.note : c'est elle qui
+// sert aux infos affichées, à "Écouter" et à "Fusionner".
+const multi = new Set();
+
+/**
+ * Renvoie l'ensemble des notes sélectionnées, en le remettant d'équerre si
+ * la sélection a changé ailleurs dans l'appli (autre piste, nouvelle prise…) :
+ * - plus de note principale → plus rien de sélectionné ;
+ * - note principale absente de l'ensemble → on repart de elle seule.
+ */
+function notesSelectionnees() {
+  const principale = etat.selection.note;
+  if (principale == null) multi.clear();
+  else if (!multi.has(principale)) { multi.clear(); multi.add(principale); }
+  return multi;
+}
 
 /* ------------------------------------------------------------------ */
 /*                               Analyse                               */
@@ -112,10 +142,17 @@ function creerEditeur(zone, piste, prise, courbe) {
   const midiVersY = (m) => hauteur - ((m - bas + 0.5) / (haut - bas + 1)) * hauteur;
   const hauteurRangee = () => hauteur / (haut - bas + 1);
 
-  let glisse = null; // note en cours de glissement : { id, cible }
+  // Notes en cours de glissement : { cibles: Map(id de la note → note visée) }.
+  // Toutes les notes sélectionnées se déplacent ensemble.
+  let glisse = null;
+  // Rectangle de sélection tracé à la souris (en pixels) : { x0, y0, x1, y1 }
+  let lasso = null;
+  // Note dont on tire le bord pour l'allonger / la raccourcir : { id, debut, fin } (en secondes)
+  let etire = null;
 
   function dessiner() {
     if (!canvas.isConnected) return;
+    const selectionActuelle = notesSelectionnees();
     const dpr = window.devicePixelRatio || 1;
     largeur = canvas.clientWidth; hauteur = canvas.clientHeight;
     if (canvas.width !== Math.round(largeur * dpr) || canvas.height !== Math.round(hauteur * dpr)) {
@@ -153,7 +190,9 @@ function creerEditeur(zone, piste, prise, courbe) {
     // Courbes : chantée (gris) et entendue (violet)
     if (courbe) {
       const at = piste.autotune.actif ? { ...piste.autotune, racine, mode } : null;
-      const notesVues = glisse ? notes.map((n) => (n.id === glisse.id ? { ...n, cible: glisse.cible, modifiee: true } : n)) : notes;
+      let notesVues = notes;
+      if (glisse) notesVues = notesVues.map((n) => (glisse.cibles.has(n.id) ? { ...n, cible: glisse.cibles.get(n.id), modifiee: true } : n));
+      if (etire) notesVues = notesVues.map((n) => (n.id === etire.id ? { ...n, debut: etire.debut, fin: etire.fin } : n));
       const entendue = hauteurVoulue(courbe.f0, courbe.pas, at, notesVues);
       const tracer = (valeurs, couleur, epaisseur, versMidi) => {
         c.strokeStyle = couleur; c.lineWidth = epaisseur; c.beginPath();
@@ -174,13 +213,15 @@ function creerEditeur(zone, piste, prise, courbe) {
 
     // Les notes
     for (const n of notes) {
-      const x0 = tVersX(n.debut), x1 = tVersX(n.fin);
+      // Pendant qu'on étire une note, on la dessine avec sa nouvelle longueur
+      const bornes = etire?.id === n.id ? etire : n;
+      const x0 = tVersX(bornes.debut), x1 = tVersX(bornes.fin);
       if (x1 < MARGE_GAUCHE || x0 > largeur) continue;
-      const enGlisse = glisse?.id === n.id;
+      const enGlisse = Boolean(glisse?.cibles.has(n.id));
       const modifiee = n.modifiee || enGlisse;
-      const m = enGlisse ? glisse.cible : hauteurAffichee(n);
+      const m = enGlisse ? glisse.cibles.get(n.id) : hauteurAffichee(n);
       const y = midiVersY(m);
-      const selection = etat.selection.note === n.id;
+      const selection = selectionActuelle.has(n.id); // contour blanc pour toutes les notes choisies
       if (modifiee && Math.abs(m - n.moyenne) > 0.05) {
         // Fantôme : où la note était chantée
         c.strokeStyle = 'rgba(167,139,250,0.35)'; c.setLineDash([3, 3]); c.lineWidth = 1;
@@ -200,6 +241,19 @@ function creerEditeur(zone, piste, prise, courbe) {
       }
     }
 
+    // Rectangle de sélection (pendant qu'on le trace)
+    if (lasso) {
+      const lx = Math.min(lasso.x0, lasso.x1), ly = Math.min(lasso.y0, lasso.y1);
+      const lw = Math.abs(lasso.x1 - lasso.x0), lh = Math.abs(lasso.y1 - lasso.y0);
+      c.fillStyle = 'rgba(196,181,253,0.12)';
+      c.strokeStyle = 'rgba(196,181,253,0.8)';
+      c.lineWidth = 1;
+      c.setLineDash([4, 3]);
+      c.fillRect(lx, ly, lw, lh);
+      c.strokeRect(lx, ly, lw, lh);
+      c.setLineDash([]);
+    }
+
     // Tête de lecture
     if (transportRef) {
       const t = transportRef.position() - origine;
@@ -213,7 +267,7 @@ function creerEditeur(zone, piste, prise, courbe) {
   // Redessin continu tant que l'éditeur est affiché (pour la tête de lecture)
   const boucle = () => {
     if (!canvas.isConnected) return;
-    if (transportRef?.enLecture || glisse) dessiner();
+    if (transportRef?.enLecture || glisse || etire) dessiner();
     requestAnimationFrame(boucle);
   };
   requestAnimationFrame(() => { dessiner(); boucle(); });
@@ -228,33 +282,162 @@ function creerEditeur(zone, piste, prise, courbe) {
       ?? notes.find((n) => t >= n.debut && t <= n.fin) ?? null;
   }
 
-  canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    const r = canvas.getBoundingClientRect();
-    const x = e.clientX - r.left, y = e.clientY - r.top;
-    const note = noteSous(x, y);
-    if (!note) { selectionner({ note: null }); return; }
-    if (outil === 'couper') { couperNote(piste, prise, courbe, note, xVersT(x)); return; }
-    etat.selection.note = note.id; // sans tout redessiner pendant le geste
+  /**
+   * Le bord (début ou fin) d'une note sous la souris, ou null.
+   * On attrape le bord si la souris est à moins de 6 pixels de lui,
+   * à la hauteur de la note.
+   */
+  function bordSous(x, y) {
+    largeur = canvas.clientWidth; hauteur = canvas.clientHeight;
+    const demi = Math.max(6, hauteurRangee() * 0.7) / 2;
+    for (const n of notes) {
+      if (Math.abs(midiVersY(hauteurAffichee(n)) - y) > demi + 2) continue;
+      const x0 = tVersX(n.debut), x1 = tVersX(n.fin);
+      // Le bord de fin gagne si la note est très courte (sinon on ne pourrait plus l'allonger)
+      if (Math.abs(x - x1) <= 6) return { note: n, cote: 'fin' };
+      if (Math.abs(x - x0) <= 6 && x1 - x0 > 14) return { note: n, cote: 'debut' };
+    }
+    return null;
+  }
+
+  /** Commence à étirer le bord d'une note. Les voisines ne sont jamais chevauchées. */
+  function commencerEtirement(bord) {
+    const { note, cote } = bord;
+    const i = notes.findIndex((n) => n.id === note.id);
+    const MIN = 0.04; // une note dure au moins 40 ms
+    const limiteGauche = i > 0 ? notes[i - 1].fin : 0;
+    const limiteDroite = i < notes.length - 1 ? notes[i + 1].debut : duree;
+    etire = { id: note.id, debut: note.debut, fin: note.fin };
     canvas.focus();
-    const departY = e.clientY;
-    const depart = hauteurAffichee(note);
-    glisse = { id: note.id, cible: depart };
-    let bouge = false;
+    etat.selection.note = note.id;
+    const selection = notesSelectionnees();
+    if (!selection.has(note.id)) { selection.clear(); selection.add(note.id); }
     const bouger = (ev) => {
-      const ecart = (departY - ev.clientY) / hauteurRangee();
-      if (Math.abs(departY - ev.clientY) > 2) bouge = true;
-      glisse.cible = ev.altKey ? Math.round((depart + ecart) * 10) / 10 : Math.round(depart + ecart);
+      const t = xVersT(ev.clientX - canvas.getBoundingClientRect().left);
+      if (cote === 'fin') etire.fin = Math.min(limiteDroite, Math.max(note.debut + MIN, t));
+      else etire.debut = Math.max(limiteGauche, Math.min(note.fin - MIN, t));
     };
     const lacher = () => {
       window.removeEventListener('mousemove', bouger);
       window.removeEventListener('mouseup', lacher);
-      const cible = glisse.cible;
-      glisse = null;
-      if (bouge && Math.abs(cible - depart) > 0.001) {
-        changerNotes(piste, prise, 'Déplacer une note', (liste) => {
+      const { debut, fin } = etire;
+      etire = null;
+      if (Math.abs(debut - note.debut) > 0.001 || Math.abs(fin - note.fin) > 0.001) {
+        changerNotes(piste, prise, 'Allonger une note', (liste) => {
           const n = liste.find((x) => x.id === note.id);
-          if (n) { n.cible = cible; n.modifiee = true; }
+          if (n) { n.debut = debut; n.fin = fin; }
+        });
+      } else {
+        notifier('selection');
+      }
+    };
+    window.addEventListener('mousemove', bouger);
+    window.addEventListener('mouseup', lacher);
+  }
+
+  // Le curseur change près d'un bord de note : on comprend qu'on peut l'étirer
+  canvas.addEventListener('mousemove', (e) => {
+    if (glisse || etire || lasso) return;
+    if (outil === 'couper') return;
+    const r = canvas.getBoundingClientRect();
+    canvas.style.cursor = bordSous(e.clientX - r.left, e.clientY - r.top) ? 'ew-resize' : 'pointer';
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    // Un bord de note attrapé : on étire (sauf avec l'outil Couper ou une touche Ctrl / Maj)
+    if (outil === 'deplacer' && !(e.ctrlKey || e.metaKey || e.shiftKey)) {
+      const bord = bordSous(x, y);
+      if (bord) { commencerEtirement(bord); return; }
+    }
+    const note = noteSous(x, y);
+    const selection = notesSelectionnees();
+    // Ctrl, Maj (ou Cmd sur Mac) : on ajoute / retire des notes à la sélection
+    const additif = e.ctrlKey || e.metaKey || e.shiftKey;
+
+    // Clic dans le vide : on trace un rectangle, toutes les notes touchées sont sélectionnées.
+    // (Un simple clic dans le vide, sans bouger, vide la sélection, comme avant.)
+    if (!note) {
+      if (outil === 'couper') { selectionner({ note: null }); return; }
+      canvas.focus();
+      const base = additif ? new Set(selection) : new Set();
+      const departX = x, departYv = y;
+      const toucheesParRectangle = (rx0, ry0, rx1, ry1) => {
+        const gauche = Math.min(rx0, rx1), droite = Math.max(rx0, rx1);
+        const haut2 = Math.min(ry0, ry1), bas2 = Math.max(ry0, ry1);
+        const demi = Math.max(6, hauteurRangee() * 0.7) / 2;
+        return notes.filter((n) => {
+          const cy = midiVersY(hauteurAffichee(n));
+          return tVersX(n.fin) >= gauche && tVersX(n.debut) <= droite && cy + demi >= haut2 && cy - demi <= bas2;
+        });
+      };
+      let derniere = null; // la dernière note touchée devient la note "principale"
+      const bougerRect = (ev) => {
+        lasso = { x0: departX, y0: departYv, x1: ev.clientX - r.left, y1: ev.clientY - r.top };
+        const touchees = toucheesParRectangle(lasso.x0, lasso.y0, lasso.x1, lasso.y1);
+        selection.clear();
+        for (const id of base) selection.add(id);
+        for (const n of touchees) selection.add(n.id);
+        derniere = touchees.length ? touchees[touchees.length - 1].id : null;
+        dessiner();
+      };
+      const lacherRect = () => {
+        window.removeEventListener('mousemove', bougerRect);
+        window.removeEventListener('mouseup', lacherRect);
+        lasso = null;
+        // Note principale : la dernière touchée, sinon une note déjà choisie, sinon aucune
+        const principale = derniere ?? [...selection].pop() ?? null;
+        etat.selection.note = principale;
+        if (principale == null) selection.clear();
+        notifier('selection');
+      };
+      window.addEventListener('mousemove', bougerRect);
+      window.addEventListener('mouseup', lacherRect);
+      return;
+    }
+
+    if (outil === 'couper') { couperNote(piste, prise, courbe, note, xVersT(x)); return; }
+
+    // Ctrl / Maj + clic sur une note : on l'ajoute ou on la retire, sans rien déplacer
+    if (additif) {
+      if (selection.has(note.id)) selection.delete(note.id); else selection.add(note.id);
+      etat.selection.note = selection.has(note.id) ? note.id : ([...selection].pop() ?? null);
+      canvas.focus();
+      notifier('selection');
+      return;
+    }
+
+    // Clic simple : si la note n'est pas déjà dans la sélection, elle devient la seule choisie.
+    // Si elle y est déjà, on garde tout le groupe pour le déplacer ensemble.
+    if (!selection.has(note.id)) { selection.clear(); selection.add(note.id); }
+    etat.selection.note = note.id; // sans tout redessiner pendant le geste
+    canvas.focus();
+    const departY = e.clientY;
+    // Hauteur de départ de chaque note du groupe
+    const departs = new Map(notes.filter((n) => selection.has(n.id)).map((n) => [n.id, hauteurAffichee(n)]));
+    glisse = { cibles: new Map(departs) };
+    let bouge = false;
+    const bouger = (ev) => {
+      const ecart = (departY - ev.clientY) / hauteurRangee();
+      if (Math.abs(departY - ev.clientY) > 2) bouge = true;
+      // Toutes les notes du groupe montent / descendent du même écart (Alt = réglage libre)
+      for (const [id, depart] of departs) {
+        glisse.cibles.set(id, ev.altKey ? Math.round((depart + ecart) * 10) / 10 : Math.round(depart + ecart));
+      }
+    };
+    const lacher = () => {
+      window.removeEventListener('mousemove', bouger);
+      window.removeEventListener('mouseup', lacher);
+      const cibles = glisse.cibles;
+      glisse = null;
+      const aChange = [...cibles].some(([id, cible]) => Math.abs(cible - departs.get(id)) > 0.001);
+      if (bouge && aChange) {
+        changerNotes(piste, prise, cibles.size > 1 ? 'Déplacer des notes' : 'Déplacer une note', (liste) => {
+          for (const n of liste) {
+            if (cibles.has(n.id)) { n.cible = cibles.get(n.id); n.modifiee = true; }
+          }
         });
       } else {
         notifier('selection');
@@ -275,14 +458,33 @@ function creerEditeur(zone, piste, prise, courbe) {
   });
 
   canvas.addEventListener('keydown', (e) => {
+    // Ctrl + A : sélectionner toutes les notes de la prise
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      e.stopPropagation();
+      const selection = notesSelectionnees();
+      selection.clear();
+      for (const n of notes) selection.add(n.id);
+      etat.selection.note = notes.length ? notes[notes.length - 1].id : null;
+      notifier('selection');
+      return;
+    }
+    // Échap : tout désélectionner
+    if (e.key === 'Escape' && etat.selection.note != null) {
+      e.stopPropagation();
+      selectionner({ note: null });
+      return;
+    }
+    // Flèches ↑ ↓ : toutes les notes sélectionnées montent / descendent d'un demi-ton
     const sens = { ArrowUp: 1, ArrowDown: -1 }[e.key];
-    const note = notes.find((n) => n.id === etat.selection.note);
-    if (!sens || !note) return;
+    const choisies = notesSelectionnees();
+    if (!sens || choisies.size === 0) return;
     e.preventDefault();
     e.stopPropagation();
-    changerNotes(piste, prise, 'Déplacer une note', (liste) => {
-      const n = liste.find((x) => x.id === note.id);
-      if (n) { n.cible = Math.round(hauteurAffichee(n)) + sens; n.modifiee = true; }
+    changerNotes(piste, prise, choisies.size > 1 ? 'Déplacer des notes' : 'Déplacer une note', (liste) => {
+      for (const n of liste) {
+        if (choisies.has(n.id)) { n.cible = Math.round(hauteurAffichee(n)) + sens; n.modifiee = true; }
+      }
     });
   });
 
@@ -306,6 +508,36 @@ function creerEditeur(zone, piste, prise, courbe) {
 
   canvas.style.cursor = outil === 'couper' ? 'col-resize' : 'pointer';
   return { dessiner };
+}
+
+/* ------------------------------------------------------------------ */
+/*                                 Zoom                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Zoome la vue autour d'un instant t (en secondes).
+ * facteur < 1 : on zoome (on voit moins de temps) ; facteur > 1 : on dézoome.
+ * On ne voit jamais moins de 0,5 s ni plus que la durée de la prise.
+ */
+function zoomerVue(facteur, t, duree) {
+  if (!vue) return;
+  const largeurVue = vue.fin - vue.debut;
+  const nouvelle = Math.max(0.5, Math.min(duree, largeurVue * facteur));
+  vue.debut = Math.max(0, Math.min(duree - nouvelle, t - (t - vue.debut) * (nouvelle / largeurVue)));
+  vue.fin = vue.debut + nouvelle;
+}
+
+/** Cadre la vue sur les notes sélectionnées (ou sur tout si rien n'est sélectionné). */
+function cadrerSelection(notes, duree) {
+  if (!vue) return;
+  const choisies = notes.filter((n) => notesSelectionnees().has(n.id));
+  if (choisies.length === 0) { vue.debut = 0; vue.fin = duree; return; }
+  const debut = Math.min(...choisies.map((n) => n.debut));
+  const fin = Math.max(...choisies.map((n) => n.fin));
+  const marge = Math.max(0.25, (fin - debut) * 0.3); // un peu d'air autour pour attraper les bords
+  const largeurVue = Math.min(duree, Math.max(0.5, fin - debut + 2 * marge));
+  vue.debut = Math.max(0, Math.min(duree - largeurVue, (debut + fin) / 2 - largeurVue / 2));
+  vue.fin = vue.debut + largeurVue;
 }
 
 /* ------------------------------------------------------------------ */
@@ -429,21 +661,46 @@ export function creerOngletNotes(transport) {
         }),
       );
 
+      // Boutons de zoom : pour voir les notes en grand et attraper leurs bords
+      // (sans souris à molette ou avec un pavé tactile, la molette ne suffit pas toujours)
+      const dureePrise = etat.buffers.get(prise.bufferId)?.duration ?? 1;
+      const zoom = (facteur) => () => {
+        if (!vue) return;
+        // On zoome autour de la note sélectionnée si il y en a une, sinon au milieu de la vue
+        const centre = note ? (note.debut + note.fin) / 2 : (vue.debut + vue.fin) / 2;
+        zoomerVue(facteur, centre, dureePrise);
+        this.editeur?.dessiner();
+      };
+      barre.append(
+        bouton('Zoom +', 'Voir moins de temps, notes plus larges (aussi : Ctrl + molette)', zoom(0.5)),
+        bouton('Zoom −', 'Voir plus de temps (aussi : Ctrl + molette)', zoom(2)),
+        bouton('Zoom sur la sélection', 'Cadre la vue sur les notes sélectionnées (ou tout voir si rien n\'est choisi)', () => {
+          cadrerSelection(prise.notes, dureePrise);
+          this.editeur?.dessiner();
+        }),
+      );
+
       // Infos et lissage de la note sélectionnée
       if (note) {
+        // Toutes les notes sélectionnées (la note principale comprise)
+        const choisies = notesSelectionnees();
         const info = document.createElement('span');
         info.className = 'petit-libelle';
         const cents = Math.round((note.moyenne - Math.round(note.moyenne)) * 100);
         const justesse = Math.abs(cents) < 15 ? 'juste' : cents > 0 ? `un peu haut : +${cents} centièmes` : `un peu bas : ${cents} centièmes`;
-        info.textContent = `Chantée : ${nomNote(note.moyenne)} (${justesse})${note.modifiee ? ` → ${nomNote(note.cible)}` : ''}`;
+        info.textContent = `Chantée : ${nomNote(note.moyenne)} (${justesse})${note.modifiee ? ` → ${nomNote(note.cible)}` : ''}`
+          + (choisies.size > 1 ? ` · ${choisies.size} notes sélectionnées` : '');
         infos.appendChild(info);
         const lissage = curseur({
           nom: 'Lissage', valeur: note.lissage ?? 0, min: 0, max: 100, defaut: 0, format: (v) => `${v}%`,
-          reglage: reglageDirect('Lisser le vibrato', (p, v) => {
-            const n = p.pistes.find((x) => x.id === piste.id)?.prises.find((x) => x.id === prise.id)?.notes?.find((x) => x.id === note.id);
-            if (!n) return;
-            if (!n.modifiee) { n.cible = n.moyenne; n.modifiee = true; } // lisser sans changer la note
-            n.lissage = v;
+          reglage: reglageDirect(choisies.size > 1 ? 'Lisser le vibrato des notes' : 'Lisser le vibrato', (p, v) => {
+            const liste = p.pistes.find((x) => x.id === piste.id)?.prises.find((x) => x.id === prise.id)?.notes ?? [];
+            // Le réglage s'applique à toutes les notes sélectionnées
+            for (const n of liste) {
+              if (!choisies.has(n.id)) continue;
+              if (!n.modifiee) { n.cible = n.moyenne; n.modifiee = true; } // lisser sans changer la note
+              n.lissage = v;
+            }
           }),
         });
         lissage.dataset.aide = 'Réduit le vibrato de la note : 100 % = voix parfaitement droite.';
@@ -452,7 +709,7 @@ export function creerOngletNotes(transport) {
       } else {
         const aide = document.createElement('span');
         aide.className = 'astuce';
-        aide.textContent = 'Clique sur une note pour la sélectionner. Double-clic = la remettre comme chantée. Ctrl + molette = zoom.';
+        aide.textContent = 'Clique sur une note pour la sélectionner (Ctrl ou Maj + clic, ou rectangle à la souris, pour en choisir plusieurs). Double-clic = la remettre comme chantée. Ctrl + molette = zoom.';
         infos.appendChild(aide);
       }
       this.editeur = creerEditeur(zone, piste, prise, courbe);
