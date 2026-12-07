@@ -92,6 +92,23 @@ export const PREREGLAGES = [
     },
   },
   {
+    id: 'casque',
+    nom: 'Micro casque',
+    description: 'Pour un micro de casque gaming : réduit le souffle, adoucit les "s" et les "p", un peu de corps dans les médiums.',
+    effets: {
+      // Beaucoup de réduction de bruit : ces micros captent surtout du souffle et la pièce
+      bruit: { actif: true, valeur: 60 },
+      gate: { actif: true, valeur: 40 },
+      // Dé-esseur plus fort : les "s" sont souvent agressifs sur ce type de micro
+      deesser: { actif: true, valeur: 55 },
+      // Graves coupés (les "p" qui claquent), médiums renforcés (voix plus pleine), aigus calmés
+      eq: { actif: true, graves: -5, mediums: 3, aigus: -1 },
+      compresseur: { actif: true, valeur: 60 },
+      // Réverb discrète : elle accentue les défauts quand le son de départ est faible
+      reverb: { actif: true, valeur: 8 },
+    },
+  },
+  {
     id: 'naturel',
     nom: 'Naturel',
     description: 'Presque rien : juste un compresseur léger. Pour partir de zéro.',
