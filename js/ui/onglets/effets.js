@@ -66,6 +66,7 @@ const CARTES = [
 const STYLES_VOCODEUR = [
   { valeur: 'robot', texte: 'Robot', aide: 'Un synthé qui suit ta mélodie, note par note' },
   { valeur: 'choeur', texte: 'Chœur', aide: 'Ta note + deux notes de l\'accord en dessous : un chœur de robots' },
+  { valeur: 'aigu', texte: 'Aigu', aide: 'Ta note + deux notes de l\'accord au-dessus : un chœur brillant, façon cristal' },
   { valeur: 'grave', texte: 'Grave', aide: 'Une et deux octaves plus bas : voix de géant' },
 ];
 

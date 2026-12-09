@@ -18,7 +18,7 @@
 import { etat, modifier, memoriserPourAnnuler, pisteSelectionnee } from '../../etat/etat.js';
 import { dureeProjet, nouvelId } from '../../etat/projet.js';
 import { valeurAutomation } from '../../audio/graphe.js';
-import { boutonRond, interrupteur, curseur, reglageDirect } from '../controles.js';
+import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { couleurMarqueur } from '../timeline.js';
 
 const PARAMETRES = {
@@ -206,12 +206,58 @@ function console_() {
   return zone;
 }
 
+/* ---------------------------- Mix express ---------------------------- */
+
+/**
+ * Le MIX EXPRESS : un seul curseur pour 90 % des cas.
+ *   0 = instru devant, 100 = voix devant.
+ * Il règle ensemble :
+ *   - le volume de l'instru (de 1,2 à 0,3) ;
+ *   - la force du ducking (l'instru s'efface quand tu chantes : de 20 % à 56 %) ;
+ *   - le mastering automatique (allumé, pour que ça sonne "fini").
+ * Les faders de la console restent là pour les réglages fins.
+ */
+const volumeInstruDepuis = (pos) => Math.round((1.2 - 0.009 * pos) * 1000) / 1000; // 3 décimales : le curseur retombe pile sur sa position
+const positionDepuisVolume = (vol) => Math.max(0, Math.min(100, Math.round((1.2 - vol) / 0.009)));
+function appliquerMixExpress(pp, pos) {
+  if (pp.instru) pp.instru.volume = volumeInstruDepuis(pos);
+  pp.ducking.actif = true;
+  pp.ducking.valeur = Math.round(20 + 0.36 * pos);
+  pp.master.mastering = true;
+}
+const CHOIX_MIX = [
+  { valeur: 10, texte: 'Instru devant', aide: 'Instru à fond, voix posée dedans (style club).' },
+  { valeur: 50, texte: 'Équilibré', aide: 'Voix et instru à égalité : le bon point de départ.' },
+  { valeur: 85, texte: 'Voix devant', aide: 'La voix domine, l\'instru se met en retrait (rap, texte à comprendre).' },
+];
+
+function mixExpress() {
+  const p = etat.projet;
+  const bloc = document.createElement('div');
+  bloc.className = 'fx-carte mix-express';
+  const nom = document.createElement('div');
+  nom.className = 'fx-nom';
+  nom.textContent = 'Mix express';
+  nom.dataset.aide = 'Un seul réglage pour équilibrer la voix et l\'instru. Pour le détail, utilise les curseurs de la console à gauche.';
+  bloc.appendChild(nom);
+  const pos = p.instru ? positionDepuisVolume(p.instru.volume) : 50;
+  const actuel = CHOIX_MIX.find((c) => c.valeur === pos)?.valeur ?? null;
+  bloc.appendChild(puces(CHOIX_MIX, actuel, (valeur) => modifier(`Mix « ${CHOIX_MIX.find((c) => c.valeur === valeur).texte} »`, (pp) => appliquerMixExpress(pp, valeur))));
+  bloc.appendChild(curseur({
+    nom: 'Instru ↔ Voix', valeur: pos, min: 0, max: 100, defaut: 50,
+    format: (v) => (v < 35 ? `Instru ${100 - v} %` : v > 65 ? `Voix ${v} %` : 'Équilibré'),
+    reglage: reglageDirect('Mix express', (pp, v) => appliquerMixExpress(pp, v)),
+  }));
+  return bloc;
+}
+
 /* ---------------------------- Automation ---------------------------- */
 
 function panneauDroite() {
   const p = etat.projet;
   const bloc = document.createElement('div');
   bloc.className = 'automation';
+  bloc.appendChild(mixExpress());
 
   // Ducking
   const duck = document.createElement('div');

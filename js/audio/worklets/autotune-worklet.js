@@ -96,7 +96,10 @@ class VocodeurDirect {
     this.noteTenue = cle;
     const notes = reglages.style === 'choeur'
       ? [[note, 1], [decalerDegres(note, -2, racine, mode), 0.8], [decalerDegres(note, -4, racine, mode), 0.75], [note - 12, 0.55]]
-      : reglages.style === 'grave' ? [[note - 12, 1], [note - 24, 0.7]] : [[note, 1]];
+      : reglages.style === 'aigu'
+        // « Aigu » : la note + tierce et quinte AU-DESSUS + l'octave du dessus (même chose que vocodeur.js)
+        ? [[note, 1], [decalerDegres(note, 2, racine, mode), 0.8], [decalerDegres(note, 4, racine, mode), 0.75], [note + 12, 0.5]]
+        : reglages.style === 'grave' ? [[note - 12, 1], [note - 24, 0.7]] : [[note, 1]];
     const anciens = this.oscillateurs;
     this.oscillateurs = notes.map(([n, v], i) => ({
       f: 440 * Math.pow(2, (n + demiTons - 69) / 12), phase: anciens[i]?.phase ?? Math.random(), volume: v * 0.5,

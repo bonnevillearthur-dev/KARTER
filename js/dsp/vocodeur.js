@@ -43,6 +43,14 @@ function notesDuStyle(style, midi, racine, mode) {
         [decalerDegres(midi, -4, racine, mode), 0.75], // quinte en dessous
         [midi - 12, 0.55],                             // l'octave en dessous
       ];
+    case 'aigu':
+      // Chœur "cristal" : la note + tierce et quinte AU-DESSUS (dans la gamme) + l'octave du dessus
+      return [
+        [midi, 1],
+        [decalerDegres(midi, 2, racine, mode), 0.8],
+        [decalerDegres(midi, 4, racine, mode), 0.75],
+        [midi + 12, 0.5],
+      ];
     case 'grave':
       return [[midi - 12, 1], [midi - 24, 0.7]];
     default: // robot

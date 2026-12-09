@@ -1,7 +1,8 @@
 /* =====================================================================
    autotune.js (onglet) — régler l'autotune de la piste sélectionnée
    ---------------------------------------------------------------------
-   - Interrupteur général + 3 préréglages (Naturel, Pop, Robot).
+   - Interrupteur général + 4 préréglages (Naturel, Pop, Trap, Robot).
+   - « Voix d'artiste » : combos autotune + vocodeur + effets en un clic.
    - Vitesse : lente = naturel, rapide = effet robot.
    - Intensité : 100 % = pile sur la note.
    - "En direct" : tu t'entends autotuné dans le casque pendant que tu
@@ -22,7 +23,31 @@ import { boutonRond, interrupteur, puces, reglageDirect } from '../controles.js'
 const PREREGLAGES_AT = [
   { valeur: 'naturel', texte: 'Naturel', vitesse: 20, intensite: 80, aide: 'Corrige discrètement : on garde le vibrato et les glissés.' },
   { valeur: 'pop', texte: 'Pop', vitesse: 55, intensite: 100, aide: 'Voix bien juste, encore humaine.' },
+  // « Trap » : un tout petit glissé (~5 ms) entre les notes, c'est le son des rappeurs chantants
+  { valeur: 'trap', texte: 'Trap', vitesse: 90, intensite: 100, aide: 'Voix collée aux notes avec un micro-glissé : le son rap / trap.' },
   { valeur: 'robot', texte: 'Robot', vitesse: 100, intensite: 100, aide: 'L\'effet autotune "à fond" : la voix saute de note en note.' },
+];
+
+/**
+ * Les « voix d'artiste » : un clic règle l'autotune ET les effets qui vont avec
+ * (vocodeur, doublage, réverb…). Chaque combo est un point de départ : tu peux
+ * ensuite retoucher chaque bouton.
+ *   at      = réglages de l'autotune
+ *   effets  = réglages des effets à appliquer par-dessus ceux de la piste
+ */
+const VOIX_ARTISTE = [
+  { valeur: 'tpain', texte: 'T-Pain', aide: 'Autotune à fond + voix doublée : le classique des années 2010.',
+    at: { vitesse: 100, intensite: 100 }, effets: { doublage: { actif: true, valeur: 45 }, vocodeur: { actif: false } } },
+  { valeur: 'trapmelo', texte: 'Trap mélo', aide: 'Autotune trap + doublage + écho : voix planante de rap mélodique.',
+    at: { vitesse: 90, intensite: 100 }, effets: { doublage: { actif: true, valeur: 60 }, echo: { actif: true, valeur: 30 }, reverb: { actif: true, valeur: 30 }, vocodeur: { actif: false } } },
+  { valeur: 'daft', texte: 'Robot électro', aide: 'Autotune à fond + vocodeur : ta voix devient un synthé qui parle (Daft Punk).',
+    at: { vitesse: 100, intensite: 100 }, effets: { vocodeur: { actif: true, valeur: 85, style: 'robot' }, doublage: { actif: false } } },
+  { valeur: 'choeur', texte: 'Chœur de robots', aide: 'Vocodeur en accord : ta voix chante un accord entier.',
+    at: { vitesse: 100, intensite: 100 }, effets: { vocodeur: { actif: true, valeur: 70, style: 'choeur' }, reverb: { actif: true, valeur: 30 } } },
+  { valeur: 'cristal', texte: 'Cristal', aide: 'Vocodeur en accord au-dessus : un chœur brillant et aérien.',
+    at: { vitesse: 95, intensite: 100 }, effets: { vocodeur: { actif: true, valeur: 60, style: 'aigu' }, reverb: { actif: true, valeur: 35 } } },
+  { valeur: 'geant', texte: 'Géant', aide: 'Vocodeur grave : voix de monstre, avec un autotune léger pour rester juste.',
+    at: { vitesse: 60, intensite: 90 }, effets: { vocodeur: { actif: true, valeur: 80, style: 'grave' } } },
 ];
 
 function changer(piste, description, fn) {
@@ -147,6 +172,20 @@ export const ongletAutotune = {
     versNotes.addEventListener('click', () => document.querySelector('.onglet[data-onglet="notes"]').click());
     c3.appendChild(versNotes);
     grille.appendChild(c3);
+
+    // 4. Voix d'artiste : autotune + vocodeur + effets en un clic
+    const c4 = carte('Voix d\'artiste (autotune + vocodeur en un clic)');
+    c4.appendChild(puces(VOIX_ARTISTE, null, (valeur) => {
+      const v = VOIX_ARTISTE.find((x) => x.valeur === valeur);
+      modifier(`Voix « ${v.texte} »`, (proj) => {
+        const x = proj.pistes.find((pp) => pp.id === piste.id);
+        if (!x) return;
+        Object.assign(x.autotune, v.at, { actif: true });
+        for (const [cle, reglages] of Object.entries(v.effets)) Object.assign(x.effets[cle], reglages);
+      });
+    }));
+    c4.appendChild(paragraphe('Un clic règle tout. Ensuite, retouche les boutons ci-dessus, ou le vocodeur dans l\'onglet Effets. Ctrl + Z pour revenir en arrière.'));
+    grille.appendChild(c4);
 
     conteneur.appendChild(grille);
   },
