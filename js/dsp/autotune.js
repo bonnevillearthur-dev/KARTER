@@ -32,8 +32,10 @@ import { decalerHauteur } from './psola.js';
  */
 export function hauteurVoulue(f0, pas, autotune, notes) {
   const sortie = new Float32Array(f0.length);
-  // Temps de réaction : 0 → 250 ms (doux), 100 → instantané (robot)
-  const tau = autotune ? 0.25 * Math.pow(1 - autotune.vitesse / 100, 2) : 0;
+  // Temps de réaction : 0 → 200 ms (doux), 100 → instantané (robot).
+  // Courbe en puissance 3 : l'effet s'entend nettement dès le milieu du bouton
+  // (50 % → 25 ms) et le côté "robot" arrive vite (80 % → moins de 2 ms).
+  const tau = autotune ? 0.2 * Math.pow(1 - autotune.vitesse / 100, 3) : 0;
   const alpha = tau > 0 ? 1 - Math.exp(-pas / tau) : 1;
   const force = autotune ? autotune.intensite / 100 : 0;
   const modifiees = (notes ?? []).filter((n) => n.modifiee);

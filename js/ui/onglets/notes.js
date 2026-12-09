@@ -30,7 +30,7 @@ import { etat, modifier, notifier, pisteSelectionnee, selectionner, surChangemen
 import { priseActive, nouvelId } from '../../etat/projet.js';
 import { demanderCalcul } from '../../audio/traitement.js';
 import { obtenirContexte, obtenirSortie, reveillerAudio } from '../../audio/moteur.js';
-import { hzVersMidi, midiVersHz, nomNote, dansGamme, aimanterGamme } from '../../dsp/gammes.js';
+import { hzVersMidi, midiVersHz, nomNote, dansGamme, aimanterGamme, decalerDegres } from '../../dsp/gammes.js';
 import { hauteurVoulue } from '../../dsp/autotune.js';
 import { curseur, reglageDirect } from '../controles.js';
 import { afficherMessage } from '../messages.js';
@@ -660,6 +660,46 @@ export function creerOngletNotes(transport) {
           });
         }),
       );
+
+      // Barre RAPIDE : changer les notes en un clic, sans glisser à la souris.
+      // Elle agit sur les notes sélectionnées, ou sur TOUTES les notes si rien n'est sélectionné.
+      const cibles = notesSelectionnees();
+      const portee = cibles.size > 0 ? 'les notes sélectionnées' : 'toutes les notes';
+      const surCibles = (description, fn) => changerNotes(piste, prise, description, (liste) => {
+        for (const n of liste) {
+          if (cibles.size > 0 && !cibles.has(n.id)) continue;
+          fn(n);
+          n.modifiee = true;
+        }
+      });
+      const { racine: racineGamme, mode: modeGamme } = etat.projet.tonalite;
+      // Un pas "dans la gamme" : la note reste juste, même si l'écart varie (2 ou 1 demi-ton)
+      const pasGamme = (degres) => () => surCibles(degres > 0 ? 'Notes plus haut (gamme)' : 'Notes plus bas (gamme)', (n) => {
+        n.cible = decalerDegres(Math.round(hauteurAffichee(n)), degres, racineGamme, modeGamme);
+      });
+      const pasFixe = (demiTons, nom) => () => surCibles(nom, (n) => { n.cible = Math.round(hauteurAffichee(n)) + demiTons; });
+      const rapide = document.createElement('div');
+      rapide.className = 'notes-barre notes-rapide';
+      const lib = document.createElement('span');
+      lib.className = 'petit-libelle';
+      lib.textContent = `Changer ${portee} :`;
+      rapide.append(
+        lib,
+        bouton('▲ Note suivante', `Monte d'une note de la gamme (reste toujours juste) — ${portee}`, pasGamme(1)),
+        bouton('▼ Note précédente', `Descend d'une note de la gamme (reste toujours juste) — ${portee}`, pasGamme(-1)),
+        bouton('+ ½ ton', `Monte d'un demi-ton (flèche ↑) — ${portee}`, pasFixe(1, 'Notes + ½ ton')),
+        bouton('− ½ ton', `Descend d'un demi-ton (flèche ↓) — ${portee}`, pasFixe(-1, 'Notes − ½ ton')),
+        bouton('+ Octave', `Monte d'une octave — ${portee}`, pasFixe(12, 'Notes + octave')),
+        bouton('− Octave', `Descend d'une octave — ${portee}`, pasFixe(-12, 'Notes − octave')),
+        bouton('Pile sur la note', `Place sur la note juste la plus proche de la gamme — ${portee}`, () => surCibles('Pile sur la note', (n) => {
+          n.cible = aimanterGamme(hauteurAffichee(n), racineGamme, modeGamme);
+        })),
+        bouton('Voix droite', `Supprime le vibrato (lissage 100 %) — ${portee}`, () => surCibles('Voix droite', (n) => {
+          if (!n.modifiee) n.cible = Math.round(n.moyenne);
+          n.lissage = 100;
+        })),
+      );
+      conteneur.insertBefore(rapide, infos);
 
       // Boutons de zoom : pour voir les notes en grand et attraper leurs bords
       // (sans souris à molette ou avec un pavé tactile, la molette ne suffit pas toujours)

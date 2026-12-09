@@ -220,7 +220,7 @@ class Autotune extends AudioWorkletProcessor {
           const midi = 69 + 12 * Math.log2(f / 440);
           const voulue = aimanter(midi, r.racine, r.mode) - midi;
           // Vitesse : 100 = saut immédiat, 0 = rejoint la note en ~250 ms
-          const tau = 0.25 * Math.pow(1 - r.vitesse / 100, 2);
+          const tau = 0.2 * Math.pow(1 - r.vitesse / 100, 3); // même courbe que dsp/autotune.js
           const alpha = tau > 0 ? 1 - Math.exp(-(256 / sampleRate) / tau) : 1;
           this.correction += (voulue - this.correction) * alpha;
         } else {
