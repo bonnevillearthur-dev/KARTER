@@ -241,6 +241,17 @@ surChangement((type) => {
   }
 });
 
+/* ---------- 9 bis. Les boutons de montage (sous la timeline) ---------- */
+$('mt-couper').addEventListener('click', montage.couper);
+$('mt-couper-tout').addEventListener('click', montage.couperTout);
+$('mt-dupliquer').addEventListener('click', montage.dupliquer);
+$('mt-supprimer').addEventListener('click', montage.supprimer);
+// Décalage fin : 10 ms. Décalage "grille" : un temps du morceau (60 / BPM secondes).
+$('mt-decale-fin-moins').addEventListener('click', () => montage.decaler(-0.01));
+$('mt-decale-fin-plus').addEventListener('click', () => montage.decaler(0.01));
+$('mt-decale-temps-moins').addEventListener('click', () => montage.decaler(-60 / etat.projet.bpm));
+$('mt-decale-temps-plus').addEventListener('click', () => montage.decaler(60 / etat.projet.bpm));
+
 /* ---------- 10. Les raccourcis clavier ---------- */
 activerRaccourcis({
   espace: () => (enregistrement.enCours ? enregistrement.arreter() : transport.basculer()),

@@ -140,6 +140,19 @@
           <div class="tete-lecture" id="tete-lecture" aria-hidden="true"></div>
         </div>
       </div>
+      <!-- Outils de montage : les mêmes actions que les raccourcis (C, Ctrl+D, Suppr), mais visibles -->
+      <div class="barre-montage" role="toolbar" aria-label="Outils de montage">
+        <button class="btn-montage" id="mt-couper" data-aide="Couper le morceau sélectionné à la tête de lecture (raccourci : C)">✂ Couper</button>
+        <button class="btn-montage" id="mt-couper-tout" data-aide="Couper TOUS les morceaux de toutes les pistes à la tête de lecture">✂ Tout couper</button>
+        <button class="btn-montage" id="mt-dupliquer" data-aide="Copier le morceau sélectionné juste après lui (raccourci : Ctrl + D)">⧉ Dupliquer</button>
+        <button class="btn-montage" id="mt-supprimer" data-aide="Supprimer le morceau sélectionné (raccourci : Suppr)">🗑 Supprimer</button>
+        <span class="mt-sep" aria-hidden="true"></span>
+        <span class="mt-libelle">Décaler</span>
+        <button class="btn-montage" id="mt-decale-temps-moins" aria-label="Décaler d'un temps plus tôt" data-aide="Décaler le morceau d'UN TEMPS plus tôt">⏪ 1 temps</button>
+        <button class="btn-montage" id="mt-decale-fin-moins" aria-label="Décaler de 10 millisecondes plus tôt" data-aide="Décalage fin : 10 ms plus tôt (pour caler précisément la voix)">◀ 10 ms</button>
+        <button class="btn-montage" id="mt-decale-fin-plus" aria-label="Décaler de 10 millisecondes plus tard" data-aide="Décalage fin : 10 ms plus tard (pour caler précisément la voix)">10 ms ▶</button>
+        <button class="btn-montage" id="mt-decale-temps-plus" aria-label="Décaler d'un temps plus tard" data-aide="Décaler le morceau d'UN TEMPS plus tard">1 temps ⏩</button>
+      </div>
       <div class="zone-depot" id="zone-depot" hidden>
         <strong>Lâche ton fichier ici</strong>
         <span>MP3 ou WAV : il deviendra l'instru du projet</span>

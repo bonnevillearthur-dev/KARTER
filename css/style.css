@@ -560,3 +560,19 @@ kbd {
 /* Test micro, étape 4 : bloc "Mesurer automatiquement" */
 .mesure-latence { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .mesure-latence p { margin: 0; }
+
+/* Barre des outils de montage : flotte en bas de la timeline */
+.barre-montage {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+  max-width: calc(100% - 24px); padding: 6px 8px;
+  background: rgba(20, 18, 28, 0.94); border: 1px solid var(--ligne-2); border-radius: 10px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
+}
+.btn-montage {
+  height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--ligne-2);
+  background: var(--surface-2); color: var(--texte); font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.btn-montage:hover { border-color: var(--violet); }
+.mt-sep { width: 1px; height: 20px; background: var(--ligne-2); margin: 0 4px; }
+.mt-libelle { font-size: 11px; color: #8E88A6; }

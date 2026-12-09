@@ -57,6 +57,49 @@ export function actionsMontage(transport) {
       selectionner({ clip: nouveauId });
     },
 
+    /**
+     * Coupe EN UNE FOIS tous les morceaux de toutes les pistes qui passent sous la
+     * tête de lecture (pratique pour séparer couplet et refrain sur toutes les voix).
+     */
+    couperTout() {
+      const t = transport.position();
+      const coupables = [];
+      for (const piste of etat.projet.pistes) {
+        for (const prise of piste.prises) {
+          for (const clip of prise.clips) {
+            if (t > clip.debut + 0.02 && t < clip.debut + clip.duree - 0.02) coupables.push(clip.id);
+          }
+        }
+      }
+      if (!coupables.length) {
+        afficherMessage('Rien à couper ici : place la tête de lecture au milieu d\'un morceau de voix.');
+        return;
+      }
+      modifier('Couper tous les morceaux', (p) => {
+        for (const id of coupables) {
+          const { prise, clip } = trouverClip(p, id);
+          const avant = t - clip.debut;
+          prise.clips.push({ ...clip, id: nouvelId('clip'), debut: t, offset: clip.offset + avant, duree: clip.duree - avant });
+          clip.duree = avant;
+        }
+      });
+      afficherMessage(`${coupables.length} morceau${coupables.length > 1 ? 'x' : ''} coupé${coupables.length > 1 ? 's' : ''} à la tête de lecture.`, 'succes', 2500);
+    },
+
+    /**
+     * Décale le morceau sélectionné (ou celui sous la tête de lecture) de "delta" secondes.
+     * Négatif = plus tôt, positif = plus tard. Jamais avant le début du morceau de musique (0 s).
+     */
+    decaler(delta) {
+      const trouve = cible();
+      if (!trouve) { afficherMessage('Sélectionne d\'abord un morceau de voix (clic dessus) pour le décaler.'); return; }
+      modifier('Décaler un morceau', (p) => {
+        const { clip } = trouverClip(p, trouve.clip.id);
+        clip.debut = Math.max(0, clip.debut + delta);
+      });
+      if (!etat.selection.clip) selectionner({ clip: trouve.clip.id });
+    },
+
     supprimer() {
       const trouve = etat.selection.clip && trouverClip(etat.projet, etat.selection.clip);
       if (!trouve) return;
