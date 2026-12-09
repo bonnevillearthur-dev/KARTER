@@ -33,6 +33,7 @@ export function sauverReglagesMicro() {
 
 let flux = null;          // le flux du micro (MediaStream)
 let source = null;
+let diviseurEntree = null; // sépare les voies gauche / droite de l'entrée pour les additionner
 let gainEntree = null;
 let analyseur = null;
 let enregistreur = null;  // le nœud AudioWorklet
@@ -84,13 +85,24 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
   }
 
   source = ctx.createMediaStreamSource(flux);
+  // UNE SEULE VOIE, au centre. Une carte son comme le MiniFuse 2 envoie 2 voies
+  // (entrée 1 = gauche, entrée 2 = droite) : un micro branché sur l'entrée 1
+  // n'arriverait alors que dans l'oreille gauche. On additionne donc les voies
+  // en une seule : le micro est ensuite entendu des deux côtés.
+  // ("discrete" : un micro mono reste mono, son niveau ne double pas.)
+  diviseurEntree = ctx.createChannelSplitter(2);
+  diviseurEntree.channelInterpretation = 'discrete';
   gainEntree = ctx.createGain();
+  gainEntree.channelCount = 1;
+  gainEntree.channelCountMode = 'explicit';
   gainEntree.gain.value = reglagesMicro.gain;
   analyseur = ctx.createAnalyser();
   analyseur.fftSize = 2048;
   enregistreur = new AudioWorkletNode(ctx, 'karter-enregistreur', { numberOfInputs: 1, numberOfOutputs: 0 });
 
-  source.connect(gainEntree);
+  source.connect(diviseurEntree);
+  diviseurEntree.connect(gainEntree, 0); // voie gauche  ┐ additionnées
+  diviseurEntree.connect(gainEntree, 1); // voie droite  ┘ en une seule voie
   gainEntree.connect(analyseur);
   gainEntree.connect(enregistreur);
   enregistreur.port.onmessage = (e) => recevoirCapture(e.data);
@@ -107,9 +119,9 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
 
 export function fermerMicro() {
   flux?.getTracks().forEach((t) => t.stop());
-  try { source?.disconnect(); gainEntree?.disconnect(); } catch { /* rien */ }
+  try { source?.disconnect(); diviseurEntree?.disconnect(); gainEntree?.disconnect(); } catch { /* rien */ }
   if (monitor) { monitor.sortie.disconnect(); monitor = null; }
-  flux = source = gainEntree = analyseur = enregistreur = null;
+  flux = source = diviseurEntree = gainEntree = analyseur = enregistreur = null;
 }
 
 /** La liste des micros branchés (les noms n'apparaissent qu'après l'autorisation). */
