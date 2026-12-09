@@ -10,6 +10,7 @@
    ===================================================================== */
 
 import * as micro from '../audio/micro.js';
+import { mesurerLatence } from '../audio/mesure-latence.js';
 import { etat, pisteParId } from '../etat/etat.js';
 import { afficherMessage } from './messages.js';
 
@@ -156,15 +157,48 @@ export function ouvrirTestMicro() {
     const ligne = document.createElement('label');
     ligne.className = 'fx-curseur';
     ligne.style.gridTemplateColumns = '120px 1fr 60px';
-    ligne.innerHTML = `Correction en plus<input type="range" min="-100" max="150" step="5" value="${micro.reglagesMicro.latenceManuelleMs}"><output>${micro.reglagesMicro.latenceManuelleMs} ms</output>`;
+    // Plage large : une carte son USB sous Windows peut avoir plus de 150 ms de retard
+    ligne.innerHTML = `Correction en plus<input type="range" min="-200" max="600" step="5" value="${micro.reglagesMicro.latenceManuelleMs}"><output>${micro.reglagesMicro.latenceManuelleMs} ms</output>`;
     const curseur = ligne.querySelector('input');
     curseur.addEventListener('input', () => {
       micro.reglagesMicro.latenceManuelleMs = Number(curseur.value);
       ligne.querySelector('output').textContent = `${curseur.value} ms`;
     });
     const aide = document.createElement('p');
-    aide.textContent = `Latence mesurée automatiquement : environ ${estime} ms. Voix en retard → augmente. Voix en avance → diminue.`;
-    fenetre.append(ligne, aide);
+    aide.textContent = `Latence estimée par le navigateur : environ ${estime} ms (souvent faux avec une carte son USB). Voix en retard → augmente. Voix en avance → diminue.`;
+
+    // Mesure automatique : KARTER envoie des bips dans le casque et écoute quand le micro les reçoit
+    const mesure = document.createElement('div');
+    mesure.className = 'mesure-latence';
+    const explication = document.createElement('p');
+    explication.textContent = 'Plus simple : pose l\'écouteur de ton casque contre le micro, puis clique. KARTER envoie quelques petits bips (4 secondes) et calcule tout seul le bon réglage.';
+    const bouton = document.createElement('button');
+    bouton.className = 'btn-principal';
+    bouton.textContent = 'Mesurer automatiquement';
+    const resultat = document.createElement('p');
+    resultat.className = 'petit-libelle';
+    bouton.addEventListener('click', async () => {
+      bouton.disabled = true;
+      bouton.textContent = 'Écoute des bips…';
+      resultat.textContent = '';
+      try {
+        const { ms } = await mesurerLatence();
+        // La correction manuelle = latence réelle mesurée − ce que le navigateur estimait déjà
+        const manuel = Math.max(-200, Math.min(600, Math.round(ms - estime)));
+        micro.reglagesMicro.latenceManuelleMs = manuel;
+        micro.sauverReglagesMicro();
+        curseur.value = String(manuel);
+        ligne.querySelector('output').textContent = `${manuel} ms`;
+        resultat.textContent = `Latence réelle mesurée : ${Math.round(ms)} ms. Réglage appliqué (${manuel} ms). Refais un enregistrement pour vérifier.`;
+      } catch (erreur) {
+        resultat.textContent = erreur.message;
+      } finally {
+        bouton.disabled = false;
+        bouton.textContent = 'Mesurer automatiquement';
+      }
+    });
+    mesure.append(explication, bouton, resultat);
+    fenetre.append(ligne, aide, mesure);
     boutons([
       { texte: 'Retour', action: () => { etape = 3; afficher(); } },
       {
