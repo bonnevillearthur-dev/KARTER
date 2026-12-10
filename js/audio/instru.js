@@ -10,7 +10,7 @@
 import { obtenirContexte } from './moteur.js';
 import { demanderCalcul, copierCanaux } from './traitement.js';
 import { etat, modifier, notifier } from '../etat/etat.js';
-import { nouvelId } from '../etat/projet.js';
+import { nouvelId, creuxParDefaut, eqInstruParDefaut } from '../etat/projet.js';
 import { nomTonalite } from '../dsp/gammes.js';
 import { afficherMessage } from '../ui/messages.js';
 
@@ -50,7 +50,7 @@ export async function chargerInstru(octets, nom, type, { analyser = true } = {})
   etat.buffers.set(bufferId, buffer);
   etat.fichiers.set(bufferId, { octets, type, nom });
   modifier('Importer une instru', (p) => {
-    p.instru = { bufferId, nom, volume: 0.85, muet: false };
+    p.instru = { bufferId, nom, volume: 0.85, muet: false, eq: eqInstruParDefaut(), creux: creuxParDefaut() };
   });
   notifier('buffers');
   if (analyser) await analyserInstru(buffer, bufferId);

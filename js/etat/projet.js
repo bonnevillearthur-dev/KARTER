@@ -12,9 +12,9 @@
    Structure :
    projet
    ├─ bpm, tonalite { racine, mode }
-   ├─ instru { bufferId, nom, volume, muet }
+   ├─ instru { bufferId, nom, volume, muet, eq, creux { actif, frequence, gain } }
    ├─ pistes [ piste ]
-   │   └─ piste { nom, couleur, volume, pan, muet, solo, groupe, effets, autotune,
+   │   └─ piste { nom, couleur, volume, pan, muet, solo, groupe, role, effets, autotune,
    │              prises [ { bufferId, nom, notes, clips [ { debut, offset, duree } ] } ],
    │              priseActive }
    ├─ marqueurs [ { nom, position, couleur } ]
@@ -41,15 +41,30 @@ export function effetsParDefaut() {
     deesser: { actif: false, valeur: 30 },      // dé-esseur
     // égaliseur : 5 bandes en dB + coupe-bas en Hz (0 = éteint), voir audio/bandes-eq.js
     eq: { actif: true, coupeBas: 0, graves: 0, corps: 0, mediums: 0, presence: 0, aigus: 0 },
-    compresseur: { actif: true, valeur: 45 },
-    reverb: { actif: true, valeur: 20 },
-    echo: { actif: false, valeur: 25 },
+    // type : le caractère de l'effet (voir TYPES_COMPRESSEUR, TYPES_REVERB, TYPES_ECHO dans audio/graphe.js)
+    compresseur: { actif: true, valeur: 45, type: 'naturel' },
+    reverb: { actif: true, valeur: 20, type: 'salle' },
+    echo: { actif: false, valeur: 25, type: 'pointee' },
     distorsion: { actif: false, valeur: 35, mode: 'saturee' }, // 'saturee' ou 'radio'
     pitch: { actif: false, demiTons: 0 },       // voix plus grave / plus aiguë
     doublage: { actif: false, valeur: 50 },
     harmonies: { actif: false, valeur: 50, intervalle: 'tierce-haut' },
     vocodeur: { actif: false, valeur: 75, style: 'robot' }, // 'robot', 'choeur' ou 'grave'
   };
+}
+
+/**
+ * Le "creux" de l'instru : l'instru baisse un peu dans UNE zone de
+ * fréquences (celle de la voix), seulement quand la voix est là.
+ * La voix passe devant sans baisser toute l'instru (réglé par Magie du morceau).
+ */
+export function creuxParDefaut() {
+  return { actif: false, frequence: 2500, gain: -3 }; // gain en dB (négatif = on creuse)
+}
+
+/** L'égaliseur de l'instru : même réglages que celui des voix, tout à zéro au départ. */
+export function eqInstruParDefaut() {
+  return { actif: true, coupeBas: 0, graves: 0, corps: 0, mediums: 0, presence: 0, aigus: 0 };
 }
 
 export function autotuneParDefaut() {
@@ -59,6 +74,33 @@ export function autotuneParDefaut() {
     intensite: 100,    // force de la correction (en %)
     direct: true,      // entendre l'autotune dans le casque pendant l'enregistrement
   };
+}
+
+/**
+ * Le RÔLE d'une piste dans le morceau. Il range aussi la piste dans le bon
+ * groupe de la table de mixage, et « Magie du morceau » s'en sert pour
+ * régler volume, gauche / droite et effets.
+ */
+export const ROLES_PISTE = [
+  { valeur: 'auto', texte: 'Rôle auto', court: 'Auto', groupe: undefined, aide: 'Magie du morceau devine le rôle tout seul' },
+  { valeur: 'lead', texte: 'Voix principale', court: 'Principale', groupe: null, aide: 'La voix devant, au centre' },
+  { valeur: 'back', texte: 'Back / doublage', court: 'Back', groupe: 'backs', aide: 'Derrière la voix principale, écartée à gauche et à droite' },
+  { valeur: 'adlib', texte: 'Ad-lib', court: 'Ad-lib', groupe: 'adlibs', aide: 'Les petites phrases et cris entre les phrases, sur les côtés' },
+];
+
+/** Change le rôle d'une piste (et son groupe dans la table de mixage). */
+export function changerRole(piste, role) {
+  piste.role = role;
+  const groupe = ROLES_PISTE.find((r) => r.valeur === role)?.groupe;
+  if (groupe !== undefined) piste.groupe = groupe;
+}
+
+/** Le rôle qui va avec un groupe de la table de mixage (quand on change le groupe à la main). */
+export function roleDuGroupe(piste, groupe) {
+  piste.groupe = groupe;
+  if (groupe === 'backs') piste.role = 'back';
+  else if (groupe === 'adlibs') piste.role = 'adlib';
+  else if (piste.role === 'back' || piste.role === 'adlib') piste.role = 'auto';
 }
 
 export function nouvellePiste(nom, index = 0) {
@@ -71,6 +113,7 @@ export function nouvellePiste(nom, index = 0) {
     muet: false,
     solo: false,
     groupe: null,       // null, 'backs' ou 'adlibs'
+    role: 'auto',       // 'auto' (deviné par Magie du morceau), 'lead', 'back' ou 'adlib' : voir ROLES_PISTE
     effets: effetsParDefaut(),
     autotune: autotuneParDefaut(),
     prises: [],
@@ -115,6 +158,10 @@ export function nouveauProjet(nom = 'Nouveau projet') {
 export function completerProjet(projet) {
   const modele = nouveauProjet();
   for (const cle of Object.keys(modele)) if (projet[cle] === undefined) projet[cle] = modele[cle];
+  if (projet.instru) {
+    projet.instru.creux = { ...creuxParDefaut(), ...(projet.instru.creux ?? {}) };
+    projet.instru.eq = { ...eqInstruParDefaut(), ...(projet.instru.eq ?? {}) };
+  }
   for (const piste of projet.pistes) {
     const effets = effetsParDefaut();
     piste.effets ??= {};
@@ -123,6 +170,7 @@ export function completerProjet(projet) {
     for (const [cle, defaut] of Object.entries(effets)) complets[cle] = { ...defaut, ...(piste.effets[cle] ?? {}) };
     piste.effets = complets;
     piste.autotune = { ...autotuneParDefaut(), ...(piste.autotune ?? {}) };
+    piste.role ??= piste.groupe === 'backs' ? 'back' : piste.groupe === 'adlibs' ? 'adlib' : 'auto';
   }
   return projet;
 }

@@ -14,16 +14,17 @@
    ===================================================================== */
 
 import { etat, modifier, notifier, selectionner } from '../etat/etat.js';
-import { COULEURS_PISTES, MAX_PISTES, nouvellePiste, nouvelId, priseActive } from '../etat/projet.js';
+import { COULEURS_PISTES, MAX_PISTES, nouvellePiste, nouvelId, priseActive, ROLES_PISTE, changerRole } from '../etat/projet.js';
 import { dessinerFormeOnde } from './forme-onde.js';
 import { demanderTexte, confirmer } from './dialogue.js';
 import { afficherMessage } from './messages.js';
+import { montrerEqInstru } from './onglets/effets.js';
 
 const NOMS_PISTES = [
-  { nom: 'Voix principale', groupe: null },
-  { nom: 'Backs', groupe: 'backs' },
-  { nom: 'Ad-libs', groupe: 'adlibs' },
-  { nom: 'Harmonies', groupe: 'backs' },
+  { nom: 'Voix principale', role: 'lead' },
+  { nom: 'Backs', role: 'back' },
+  { nom: 'Ad-libs', role: 'adlib' },
+  { nom: 'Harmonies', role: 'back' },
 ];
 
 /** Ajoute une piste au projet (nom et groupe choisis automatiquement). */
@@ -34,9 +35,9 @@ export function ajouterPiste() {
     return null;
   }
   const modele = NOMS_PISTES.find((m) => !p.pistes.some((piste) => piste.nom === m.nom))
-    ?? { nom: `Voix ${p.pistes.length + 1}`, groupe: null };
+    ?? { nom: `Voix ${p.pistes.length + 1}`, role: 'auto' };
   const piste = nouvellePiste(modele.nom, p.pistes.length);
-  piste.groupe = modele.groupe;
+  changerRole(piste, modele.role);
   modifier('Ajouter une piste', (projet) => { projet.pistes.push(piste); });
   etat.pisteArmee = piste.id;
   selectionner({ piste: piste.id, clip: null });
@@ -97,6 +98,7 @@ export class Pistes {
         </div>
         <div class="piste-boutons">
           <button class="btn-piste m" aria-pressed="${instru?.muet ? 'true' : 'false'}" aria-label="Couper l'instru" data-aide="Muet : couper l'instru">M</button>
+          <button class="btn-piste" data-action="eq" aria-label="Égaliseur de l'instru" data-aide="Égaliseur de l'instru : moins de basses, plus de punch, place pour la voix…">EQ</button>
           <button class="btn-piste" data-action="importer" aria-label="Changer d'instru" data-aide="Importer une autre instru">
             <svg viewBox="0 0 24 24" style="width:12px;height:12px" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
           </button>
@@ -109,6 +111,10 @@ export class Pistes {
     muet.disabled = !instru;
     muet.addEventListener('click', () => modifier('Couper l\'instru', (p) => { p.instru.muet = !p.instru.muet; }));
     rangee.querySelector('[data-action="importer"]').addEventListener('click', () => document.getElementById('entree-instru').click());
+    const boutonEq = rangee.querySelector('[data-action="eq"]');
+    boutonEq.disabled = !instru;
+    boutonEq.setAttribute('aria-pressed', String(Boolean(instru?.eq?.actif && ['coupeBas', 'graves', 'corps', 'mediums', 'presence', 'aigus'].some((c) => instru.eq[c]))));
+    boutonEq.addEventListener('click', () => montrerEqInstru());
 
     if (buffer) {
       const clip = document.createElement('div');
@@ -172,8 +178,27 @@ export class Pistes {
     entete.querySelector('.s').setAttribute('aria-pressed', String(piste.solo));
     entete.querySelector('.r').setAttribute('aria-pressed', String(etat.pisteArmee === piste.id));
 
-    // Sous-titre : choix de la prise (s'il y en a) ou petit texte
+    // Sous-titre : le rôle de la piste, puis le choix de la prise (s'il y en a)
     const sous = entete.querySelector('.piste-sous-titre');
+    const role = document.createElement('select');
+    role.className = 'choix-role';
+    role.setAttribute('aria-label', `Rôle de ${piste.nom}`);
+    role.dataset.aide = 'Le rôle de la piste : voix principale, back ou ad-lib. Ça la range dans le bon groupe de la table de mixage, et « Magie du morceau » la règle en conséquence.';
+    for (const r of ROLES_PISTE) {
+      const option = document.createElement('option');
+      option.value = r.valeur;
+      option.textContent = r.court;
+      option.title = r.aide;
+      option.selected = (piste.role ?? 'auto') === r.valeur;
+      role.appendChild(option);
+    }
+    role.addEventListener('change', () => modifier(`Rôle : ${ROLES_PISTE.find((r) => r.valeur === role.value).texte}`, (p) => {
+      const x = p.pistes.find((y) => y.id === piste.id);
+      if (x) changerRole(x, role.value);
+    }));
+    role.addEventListener('mousedown', (e) => e.stopPropagation());
+    role.addEventListener('click', (e) => e.stopPropagation());
+    sous.appendChild(role);
     if (piste.prises.length > 0) {
       const choix = document.createElement('select');
       choix.className = 'choix-prise';
@@ -192,7 +217,9 @@ export class Pistes {
       choix.addEventListener('mousedown', (e) => e.stopPropagation());
       sous.appendChild(choix);
     } else {
-      sous.textContent = piste.groupe ? `Groupe « ${piste.groupe === 'backs' ? 'Backs' : 'Ad-libs'} »` : 'Aucune prise';
+      const vide = document.createElement('span');
+      vide.textContent = 'Aucune prise';
+      sous.appendChild(vide);
     }
 
     // Les boutons

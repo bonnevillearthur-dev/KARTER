@@ -207,10 +207,9 @@ function creerMonitor(ctx) {
   const chaine = creerChainePiste(ctx);
   const sortie = ctx.createGain();
   sortie.gain.value = 0; // coupé par défaut
-  const bus = creerBusEffets(ctx, sortie, etat.projet.bpm);
+  const bus = creerBusEffets(ctx, sortie);
   chaine.sortie.connect(sortie);
-  chaine.envoiReverb.connect(bus.entreeReverb);
-  chaine.envoiEcho.connect(bus.entreeEcho);
+  chaine.brancherBus(bus);
   sortie.connect(obtenirSortie());
 
   const autotune = fabriqueAutotune ? fabriqueAutotune() : null;
@@ -233,8 +232,8 @@ export function reglerRetour(actif, piste) {
   if (!monitor) return;
   const ctx = obtenirContexte();
   if (piste) {
+    monitor.chaine.reglerTempo(etat.projet.bpm);
     monitor.chaine.appliquer(piste, 1);
-    monitor.bus.reglerTempo(etat.projet.bpm);
     const autotuneDirect = Boolean(monitor.autotune && piste.autotune.actif && piste.autotune.direct);
     // Le vocodeur s'entend aussi en direct (même petit module que l'autotune)
     const voc = piste.effets.vocodeur;

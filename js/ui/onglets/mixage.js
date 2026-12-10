@@ -16,8 +16,11 @@
    ===================================================================== */
 
 import { etat, modifier, memoriserPourAnnuler, pisteSelectionnee } from '../../etat/etat.js';
-import { dureeProjet, nouvelId } from '../../etat/projet.js';
+import { dureeProjet, nouvelId, creuxParDefaut, roleDuGroupe } from '../../etat/projet.js';
 import { valeurAutomation } from '../../audio/graphe.js';
+import { lancerMagieMorceau } from '../../audio/magie.js';
+import { afficherMessage } from '../messages.js';
+import { montrerEqInstru } from './effets.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { couleurMarqueur } from '../timeline.js';
 
@@ -86,6 +89,38 @@ function ligneBoutons(...boutons) {
   return l;
 }
 
+/**
+ * Le creux de l'instru : un interrupteur et la profondeur (0 à 8 dB).
+ * La fréquence est trouvée par « Magie du morceau » (2,5 kHz par défaut).
+ */
+function reglageCreux(creux) {
+  const zone = document.createElement('div');
+  zone.className = 'creux-instru';
+  const f = creux.frequence < 1000 ? `${creux.frequence} Hz` : `${(creux.frequence / 1000).toLocaleString('fr-FR')} kHz`;
+  zone.dataset.aide = `Place pour la voix : quand tu chantes, l'instru baisse un peu vers ${f} (la zone où elle cache ta voix). Le reste de l'instru ne bouge pas. Réglé tout seul par « Magie du morceau ».`;
+  const changer = (description, fn) => modifier(description, (pp) => {
+    if (!pp.instru) return;
+    pp.instru.creux = { ...creuxParDefaut(), ...pp.instru.creux };
+    fn(pp.instru.creux);
+  });
+  const rond = boutonRond({
+    valeur: -creux.gain, min: 0, max: 8, pas: 0.5, defaut: 3, couleur: '#5EC4F0',
+    libelle: 'Place pour la voix : profondeur du creux dans l\'instru',
+    format: (v) => (v < 0.25 ? '0' : `-${v}`),
+    reglage: reglageDirect('Place pour la voix', (pp, v) => {
+      if (!pp.instru) return;
+      pp.instru.creux = { ...creuxParDefaut(), ...pp.instru.creux, gain: -v, actif: true };
+    }),
+  });
+  rond.classList.add('petit');
+  const libelle = document.createElement('span');
+  libelle.className = 'tranche-valeur';
+  libelle.textContent = `Place voix ${f}`;
+  zone.append(rond, ligneBoutons(interrupteur(creux.actif, 'Place pour la voix : marche / arrêt',
+    (actif) => changer(`Place pour la voix ${actif ? 'allumée' : 'éteinte'}`, (c) => { c.actif = actif; }))), libelle);
+  return zone;
+}
+
 /* ------------------------------ Console ------------------------------ */
 
 function console_() {
@@ -100,7 +135,11 @@ function console_() {
       valeur: p.instru.volume, libelle: 'Volume de l\'instru',
       reglage: reglageDirect('Volume de l\'instru', (pp, v) => { if (pp.instru) pp.instru.volume = v; }),
     }));
-    ti.appendChild(ligneBoutons(petitBouton('M', p.instru.muet, 'Couper l\'instru', () => modifier('Muet instru', (pp) => { pp.instru.muet = !pp.instru.muet; }))));
+    ti.appendChild(ligneBoutons(
+      petitBouton('M', p.instru.muet, 'Couper l\'instru', () => modifier('Muet instru', (pp) => { pp.instru.muet = !pp.instru.muet; })),
+      petitBouton('EQ', false, 'Égaliseur de l\'instru (s\'ouvre dans l\'onglet Effets)', () => montrerEqInstru()),
+    ));
+    ti.appendChild(reglageCreux(p.instru.creux ?? creuxParDefaut()));
   }
   zone.appendChild(ti);
 
@@ -134,7 +173,7 @@ function console_() {
       o.value = valeur; o.textContent = texte; o.selected = (piste.groupe ?? '') === valeur;
       groupe.appendChild(o);
     }
-    groupe.addEventListener('change', () => changer('Changer de groupe', (x) => { x.groupe = groupe.value || null; }));
+    groupe.addEventListener('change', () => changer('Changer de groupe', (x) => { roleDuGroupe(x, groupe.value || null); }));
     t.appendChild(groupe);
     zone.appendChild(t);
   }
@@ -251,12 +290,37 @@ function mixExpress() {
   return bloc;
 }
 
+/* ------------------------- Magie du morceau ------------------------- */
+
+/** Écoute toutes les pistes et règle le mix entier (annulable avec Ctrl + Z). */
+function boutonMagieMorceau() {
+  const b = document.createElement('button');
+  b.className = 'puce bouton-magie magie-morceau';
+  b.textContent = '✨ Magie du morceau';
+  b.dataset.aide = 'KARTER écoute TOUTES tes pistes : il trouve la voix principale, les backs et les ad-libs, règle chacune (nettoyage, égaliseur, compresseur…), cale les volumes, écarte les backs à gauche et à droite, et creuse l\'instru là où elle cache ta voix. Ctrl + Z pour tout annuler.';
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const { lignes, avertissements } = await lancerMagieMorceau((i, n, nom) => { b.textContent = `✨ J'écoute ${nom} (${i}/${n})…`; });
+      afficherMessage(`Magie du morceau appliquée. ${lignes.join(' · ')}. (Ctrl + Z pour annuler)`, 'succes', 14000);
+      for (const a of avertissements) afficherMessage(a, 'erreur', 12000);
+    } catch (erreur) {
+      afficherMessage(erreur.message, 'erreur', 8000);
+    }
+    // L'onglet est redessiné après la modification ; sinon (erreur) on remet le bouton en état
+    b.disabled = false;
+    b.textContent = '✨ Magie du morceau';
+  });
+  return b;
+}
+
 /* ---------------------------- Automation ---------------------------- */
 
 function panneauDroite() {
   const p = etat.projet;
   const bloc = document.createElement('div');
   bloc.className = 'automation';
+  bloc.appendChild(boutonMagieMorceau());
   bloc.appendChild(mixExpress());
 
   // Ducking

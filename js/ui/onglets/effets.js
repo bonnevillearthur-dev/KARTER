@@ -17,11 +17,12 @@
    les entendre. Les autres changent instantanément.
    ===================================================================== */
 
-import { creerEgaliseur } from '../egaliseur.js';
+import { creerEgaliseur, PREREGLAGES_EQ_INSTRU } from '../egaliseur.js';
 import { etat, modifier, pisteSelectionnee, basculerComparaison } from '../../etat/etat.js';
-import { effetsParDefaut } from '../../etat/projet.js';
+import { effetsParDefaut, eqInstruParDefaut } from '../../etat/projet.js';
 import { tousLesPrereglages, prereglageActuel, appliquerPrereglage, sauverPrereglagePerso } from '../../etat/prereglages.js';
 import { traitementEnAttente } from '../../audio/prises-traitees.js';
+import { TYPES_COMPRESSEUR, TYPES_REVERB, TYPES_ECHO } from '../../audio/graphe.js';
 import { lancerMagie } from '../../audio/magie.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { demanderTexte } from '../dialogue.js';
@@ -38,16 +39,16 @@ const CARTES = [
     aide: 'Adoucit les « S », « CH » et « T » qui sifflent trop dans les oreilles.' },
 
   { section: 'Le son de la voix' },
-  { cle: 'eq', nom: 'Égaliseur', terme: 'EQ 3 bandes', sansBouton: true, couleur: '#A78BFA',
+  { cle: 'eq', nom: 'Égaliseur', terme: 'EQ 5 bandes + coupe-bas', sansBouton: true, couleur: '#A78BFA',
     aide: 'Graves = corps de la voix (trop = voix boueuse). Médiums = présence. Aigus = clarté et brillance.' },
   { cle: 'compresseur', nom: 'Voix régulière', terme: 'Compresseur · compressor', couleur: '#A78BFA',
-    aide: 'Rapproche les passages faibles et forts : la voix reste bien devant l\'instru, sans « trous ».' },
+    aide: 'Rapproche les passages faibles et forts : la voix reste bien devant l\'instru, sans « trous ». Choisis son caractère en dessous : Naturel, Doux, Punchy ou Écrasé.' },
 
   { section: 'Espace' },
   { cle: 'reverb', nom: 'Effet de salle', terme: 'Réverb · reverb', couleur: '#5CD6A5',
-    aide: 'Donne l\'impression que tu chantes dans une pièce plus grande. Un peu = pro, trop = voix lointaine.' },
+    aide: 'Donne l\'impression que tu chantes dans une pièce. Choisis laquelle en dessous (petite pièce, salle, plaque, cathédrale). Un peu = pro, trop = voix lointaine.' },
   { cle: 'echo', nom: 'Écho', terme: 'Delay (calé sur le tempo)', couleur: '#5CD6A5',
-    aide: 'Répète ta voix en rythme (croche pointée), de plus en plus doucement. Classique sur les fins de phrases.' },
+    aide: 'Répète ta voix en rythme, de plus en plus doucement. Choisis le rythme en dessous (croche pointée, noire, ping-pong, slap, long). Classique sur les fins de phrases.' },
 
   { section: 'Effets créatifs' },
   { cle: 'distorsion', nom: 'Saturation', terme: 'Distorsion · effet radio', couleur: '#F472B6',
@@ -137,7 +138,15 @@ function carteEffet(piste, carte) {
   if (carte.cle === 'eq') {
     // Égaliseur graphique : boutons de préréglage + courbe à tirer + curseurs (voir egaliseur.js)
     el.classList.add('fx-carte-large');
-    reglages.appendChild(creerEgaliseur(piste));
+    reglages.appendChild(creerEgaliseur(piste.effets.eq, (p) => p.pistes.find((y) => y.id === piste.id)?.effets.eq ?? null));
+  }
+  const TYPES = { compresseur: TYPES_COMPRESSEUR, reverb: TYPES_REVERB, echo: TYPES_ECHO }[carte.cle];
+  if (TYPES) {
+    // Le type : même bouton d'intensité, mais un autre caractère
+    const options = Object.entries(TYPES).map(([valeur, t]) => ({ valeur, texte: t.texte, aide: t.aide }));
+    const actuel = TYPES[e.type] ? e.type : effetsParDefaut()[carte.cle].type;
+    reglages.appendChild(puces(options, actuel, (type) => changerEffet(piste, carte.cle,
+      `${carte.nom} : type « ${TYPES[type].texte} »`, (fx) => { fx.type = type; fx.actif = true; })));
   }
   if (carte.cle === 'distorsion') {
     reglages.appendChild(puces([
@@ -234,14 +243,83 @@ function barrePrereglages(piste) {
   return zone;
 }
 
+/* ------------------------- L'instru ------------------------- */
+
+// L'onglet montre l'instru (au lieu de la piste sélectionnée) tant qu'on ne choisit pas une autre piste
+let vueInstru = null; // null, ou { pisteId } : la piste sélectionnée au moment où on a ouvert l'instru
+
+/** Ouvre l'onglet Effets sur l'égaliseur de l'instru. */
+export function montrerEqInstru() {
+  vueInstru = { pisteId: pisteSelectionnee()?.id ?? null };
+  document.querySelector('.onglet[data-onglet="effets"]')?.click();
+}
+
+/** Les deux pastilles « Voix / Instru » en haut de l'onglet. */
+function choixCible(piste, surInstru) {
+  const zone = document.createElement('div');
+  zone.className = 'fx-cible';
+  const redessiner = () => document.querySelector('.onglet[data-onglet="effets"]')?.click();
+  const options = [];
+  if (piste) options.push({ valeur: 'piste', texte: `🎤 ${piste.nom}`, aide: 'Les effets de la piste sélectionnée' });
+  options.push({ valeur: 'instru', texte: '🎹 Instru', aide: 'L\'égaliseur de l\'instru' });
+  zone.appendChild(puces(options, surInstru ? 'instru' : 'piste', (v) => {
+    vueInstru = v === 'instru' ? { pisteId: piste?.id ?? null } : null;
+    redessiner();
+  }));
+  return zone;
+}
+
+function panneauInstru(instru) {
+  const zone = document.createElement('div');
+  const titre = document.createElement('div');
+  titre.className = 'titre-onglet';
+  titre.innerHTML = '<h2>Effets · Instru</h2>';
+  zone.appendChild(titre);
+  if (!instru) {
+    zone.insertAdjacentHTML('beforeend', '<p class="texte-aide">Importe une instru pour régler son égaliseur.</p>');
+    return zone;
+  }
+  const eq = instru.eq ?? eqInstruParDefaut();
+  const carte = document.createElement('div');
+  carte.className = `fx-carte fx-carte-large${eq.actif ? '' : ' inactif'}`;
+  const haut = document.createElement('div');
+  haut.className = 'fx-haut';
+  const textes = document.createElement('div');
+  textes.className = 'fx-textes';
+  textes.innerHTML = '<div class="fx-nom">Égaliseur de l\'instru</div><div class="fx-terme">EQ 5 bandes + coupe-bas</div>';
+  textes.dataset.aide = 'Change le son du beat : moins de basses, plus de punch, aigus plus doux… « Place pour la voix » creuse l\'instru en permanence ; le réglage « Place voix » de la table de mixage, lui, ne creuse que quand tu chantes.';
+  haut.appendChild(textes);
+  haut.appendChild(interrupteur(eq.actif, 'Égaliseur de l\'instru : marche / arrêt',
+    (actif) => modifier(`Égaliseur de l'instru ${actif ? 'allumé' : 'éteint'}`, (p) => { if (p.instru) { p.instru.eq ??= eqInstruParDefaut(); p.instru.eq.actif = actif; } })));
+  carte.appendChild(haut);
+  const reglages = document.createElement('div');
+  reglages.className = 'fx-reglages';
+  reglages.appendChild(creerEgaliseur(eq, (p) => {
+    if (!p.instru) return null;
+    p.instru.eq ??= eqInstruParDefaut();
+    return p.instru.eq;
+  }, PREREGLAGES_EQ_INSTRU));
+  carte.appendChild(reglages);
+  zone.appendChild(carte);
+  return zone;
+}
+
 export const ongletEffets = {
   rendre(conteneur) {
     const piste = pisteSelectionnee();
     conteneur.innerHTML = '';
-    if (!piste) {
-      conteneur.innerHTML = '<p class="texte-aide">Ajoute une piste de voix (bouton « + Ajouter une piste ») pour régler ses effets.</p>';
+    // Une autre piste a été choisie entre-temps : on revient aux effets de la piste
+    if (vueInstru && piste && piste.id !== vueInstru.pisteId) vueInstru = null;
+    if (vueInstru || !piste) {
+      conteneur.appendChild(choixCible(piste, true));
+      if (!piste && !etat.projet.instru) {
+        conteneur.innerHTML = '<p class="texte-aide">Ajoute une piste de voix (bouton « + Ajouter une piste ») pour régler ses effets.</p>';
+        return;
+      }
+      conteneur.appendChild(panneauInstru(etat.projet.instru));
       return;
     }
+    conteneur.appendChild(choixCible(piste, false));
     conteneur.appendChild(barrePrereglages(piste));
     const grille = document.createElement('div');
     grille.className = 'fx-grille';

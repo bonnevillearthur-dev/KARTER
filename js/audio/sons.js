@@ -33,10 +33,12 @@ export function projetEcoute(projet = etat.projet) {
 // Fonction remplacée par prises-traitees.js quand le traitement est disponible
 let fournisseurTraite = () => null;
 let fournisseurDucking = () => null;
+let fournisseurPresence = () => null;
 
-export function definirFournisseurs({ traite, ducking }) {
+export function definirFournisseurs({ traite, ducking, presence }) {
   if (traite) fournisseurTraite = traite;
   if (ducking) fournisseurDucking = ducking;
+  if (presence) fournisseurPresence = presence;
 }
 
 /**
@@ -52,5 +54,6 @@ export function sonsDuProjet({ ecoute = false } = {}) {
       return fournisseurTraite(piste, clip.bufferId) ?? etat.buffers.get(clip.bufferId) ?? null;
     },
     ducking: fournisseurDucking(),
+    presence: fournisseurPresence(), // 0 = pas de voix, 1 = voix là (pour le creux de l'instru)
   };
 }

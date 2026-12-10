@@ -44,19 +44,37 @@ const arrondi = (v) => Math.round(v * 2) / 2; // par pas de 0,5 dB
 const formatDb = (v) => `${v > 0 ? '+' : ''}${v} dB`;
 const formatHz = (v) => (v > 0 ? `${Math.round(v)} Hz` : 'éteint');
 
+/** Les préréglages d'égaliseur pour l'instru (on règle le beat, pas une voix). */
+export const PREREGLAGES_EQ_INSTRU = [
+  { id: 'neutre', nom: 'Neutre', aide: 'Tout à zéro : l\'instru telle qu\'elle est.',
+    eq: {} },
+  { id: 'place', nom: 'Place pour la voix', aide: 'Creuse un peu les médiums et la présence de l\'instru : la voix passe devant sans monter le volume.',
+    eq: { mediums: -2, presence: -3 } },
+  { id: 'moins-graves', nom: 'Moins de basses', aide: 'Allège les basses et le bas des médiums : utile si l\'instru « bave » ou couvre tout.',
+    eq: { graves: -4, corps: -2 } },
+  { id: 'punch', nom: 'Plus de punch', aide: 'Plus de basses et un peu d\'éclat : le beat tape plus fort.',
+    eq: { graves: 3, corps: -2, aigus: 2 } },
+  { id: 'doux', nom: 'Plus doux', aide: 'Adoucit les aigus agressifs (charleys, cymbales).',
+    eq: { presence: -2, aigus: -4 } },
+  { id: 'lofi', nom: 'Lo-fi', aide: 'Son étouffé façon vieux vinyle / radio lointaine : pour une intro ou un passage calme.',
+    eq: { coupeBas: 150, graves: -3, presence: -4, aigus: -10 } },
+];
+
 /**
- * @param {object} piste  la piste réglée
+ * @param {object} eqActuel  les réglages affichés ({ actif, coupeBas, graves… })
+ * @param {(projet: object) => object|null} acces  retrouve CES réglages dans le projet (pour les modifier)
+ * @param {object[]} [prereglages]  les boutons de préréglage
  * @returns {HTMLElement}
  */
-export function creerEgaliseur(piste) {
-  const eq = { ...piste.effets.eq }; // copie locale, mise à jour pendant qu'on glisse
+export function creerEgaliseur(eqActuel, acces, prereglages = PREREGLAGES_EQ) {
+  const eq = { ...eqActuel }; // copie locale, mise à jour pendant qu'on glisse
   const racine = document.createElement('div');
   racine.className = 'egaliseur';
 
   /* ---------- 1. Boutons de préréglage ---------- */
   const rangee = document.createElement('div');
   rangee.className = 'eq-prereglages';
-  for (const pr of PREREGLAGES_EQ) {
+  for (const pr of prereglages) {
     const b = document.createElement('button');
     b.className = 'puce eq-pr';
     b.textContent = pr.nom;
@@ -64,10 +82,10 @@ export function creerEgaliseur(piste) {
     const identique = CLES.every((c) => (eq[c] ?? 0) === (pr.eq[c] ?? 0));
     b.classList.toggle('active', eq.actif && identique);
     b.addEventListener('click', () => modifier(`Égaliseur « ${pr.nom} »`, (p) => {
-      const x = p.pistes.find((y) => y.id === piste.id);
+      const x = acces(p);
       if (!x) return;
-      for (const c of CLES) x.effets.eq[c] = pr.eq[c] ?? 0;
-      x.effets.eq.actif = true;
+      for (const c of CLES) x[c] = pr.eq[c] ?? 0;
+      x.actif = true;
     }));
     rangee.appendChild(b);
   }
@@ -165,7 +183,7 @@ export function creerEgaliseur(piste) {
   /** Écrit une valeur dans l'état (sans historique à chaque pixel : voir reglageDirect). */
   const reglageDe = (cle, nom) => {
     reglagesDe[cle] ??= reglageDirect(`Égaliseur (${nom})`, (p, v) => {
-      const fx = p.pistes.find((y) => y.id === piste.id)?.effets.eq;
+      const fx = acces(p);
       if (fx) { fx[cle] = v; fx.actif = true; }
     });
     return reglagesDe[cle];

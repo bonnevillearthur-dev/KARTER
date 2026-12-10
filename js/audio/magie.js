@@ -63,41 +63,62 @@ function enMono(buffer) {
   return mono;
 }
 
+const N_FFT = 2048;
+
+/**
+ * Où commencent les tranches de voix bien présentes (au plus "max",
+ * réparties sur toute la prise) : c'est là qu'on mesure le timbre.
+ */
+function tranchesFortes(niveaux, sr, longueur, seuilDb, max = 40) {
+  const nTranche = Math.round(sr * TRANCHE);
+  const candidates = [];
+  niveaux.forEach((db, i) => { if (db >= seuilDb && (i * nTranche + N_FFT) <= longueur) candidates.push(i * nTranche); });
+  const pas = Math.max(1, Math.floor(candidates.length / max));
+  return candidates.filter((_, k) => k % pas === 0);
+}
+
+/**
+ * Énergie (en dB) de chaque bande [f0, f1] du signal, moyennée sur les
+ * tranches qui commencent aux positions "debuts" (en échantillons).
+ */
+function energieBandes(signal, sr, debuts, bandes) {
+  const fenetre = fenetreHann(N_FFT);
+  const indice = (f) => Math.round((f * N_FFT) / sr);
+  const energie = new Float64Array(bandes.length);
+  const re = new Float64Array(N_FFT);
+  const im = new Float64Array(N_FFT);
+  for (const debut of debuts) {
+    for (let i = 0; i < N_FFT; i++) { re[i] = signal[debut + i] * fenetre[i]; im[i] = 0; }
+    fft(re, im);
+    bandes.forEach(([f0, f1], k) => {
+      for (let b = indice(f0); b <= Math.min(indice(Math.min(f1, sr / 2 - 100)), N_FFT / 2); b++) energie[k] += re[b] * re[b] + im[b] * im[b];
+    });
+  }
+  return Array.from(energie, (e) => 10 * Math.log10(Math.max(e / Math.max(1, debuts.length), 1e-12)));
+}
+
 /**
  * Le timbre de la voix : énergie (en dB) dans quelques bandes de fréquences,
  * mesurée sur des tranches choisies parmi les passages forts.
+ * Les écarts sont donnés par rapport aux médiums (500 Hz - 3 kHz).
+ * Repères pour une voix normale (spectre moyen de la parole) :
+ *   graves ≈ 0 à +6 dB, corps ≈ +2 dB, présence ≈ -14 dB, aigus ≈ -20 dB.
  */
 function mesurerTimbre(signal, sr, niveaux, seuilDb) {
-  const N = 2048;
-  const fenetre = fenetreHann(N);
-  const bande = (f) => Math.round((f * N) / sr);
-  // On prend au plus 40 tranches de voix bien présentes, réparties sur toute la prise
-  const candidates = [];
-  const nTranche = Math.round(sr * TRANCHE);
-  niveaux.forEach((db, i) => { if (db >= seuilDb && (i * nTranche + N) <= signal.length) candidates.push(i); });
-  const pas = Math.max(1, Math.floor(candidates.length / 40));
-  const energie = { graves: 0, mediums: 0, aigus: 0 };
-  const re = new Float64Array(N);
-  const im = new Float64Array(N);
-  for (let k = 0; k < candidates.length; k += pas) {
-    const debut = candidates[k] * nTranche;
-    for (let i = 0; i < N; i++) { re[i] = signal[debut + i] * fenetre[i]; im[i] = 0; }
-    fft(re, im);
-    const somme = (f0, f1) => {
-      let s = 0;
-      for (let b = bande(f0); b <= Math.min(bande(f1), N / 2); b++) s += re[b] * re[b] + im[b] * im[b];
-      return s;
-    };
-    energie.graves += somme(80, 300);    // le corps de la voix
-    energie.mediums += somme(500, 3000); // la présence, l'intelligibilité
-    energie.aigus += somme(5000, Math.min(10000, sr / 2 - 100)); // l'air et les "s"
-  }
-  const db = (e) => 10 * Math.log10(Math.max(e, 1e-12));
+  const debuts = tranchesFortes(niveaux, sr, signal.length, seuilDb);
+  const [graves, corps, mediums, presence, aigus] = energieBandes(signal, sr, debuts, [
+    [80, 300],     // le bas de la voix
+    [300, 700],    // le "corps" : trop = voix dans une boîte
+    [500, 3000],   // les médiums : la référence
+    [2500, 5000],  // la présence : les consonnes, l'intelligibilité
+    [5000, 10000], // l'air et les "s"
+  ]);
   return {
-    // écarts par rapport aux médiums (une voix normale : graves ≈ +0 à +6 dB, aigus ≈ -20 dB)
-    ecartGraves: db(energie.graves) - db(energie.mediums),
-    ecartAigus: db(energie.aigus) - db(energie.mediums),
-    mesure: candidates.length > 0,
+    ecartGraves: graves - mediums,
+    ecartCorps: corps - mediums,
+    ecartPresence: presence - mediums,
+    ecartAigus: aigus - mediums,
+    mesure: debuts.length > 0,
   };
 }
 
@@ -177,7 +198,7 @@ export async function analyserPourMagie(prise, projet) {
 export function reglagesMagie(r) {
   const effets = effetsParDefaut();
   for (const fx of Object.values(effets)) fx.actif = false;
-  effets.eq.graves = effets.eq.mediums = effets.eq.aigus = 0;
+  Object.assign(effets.eq, { coupeBas: 0, graves: 0, corps: 0, mediums: 0, presence: 0, aigus: 0 });
   const autotune = autotuneParDefaut();
   const explications = [];
 
@@ -198,16 +219,26 @@ export function reglagesMagie(r) {
     effets.bruit = { actif: true, valeur: 35 };
   }
 
-  // 3. Timbre : égaliseur
+  // 3. Timbre : égaliseur (les 6 réglages, voir bandes-eq.js)
   const t = r.timbre;
   if (t.mesure) {
-    effets.eq.graves = t.ecartGraves > 8 ? -5 : t.ecartGraves > 4 ? -3 : t.ecartGraves < -6 ? 2 : 0;
-    effets.eq.mediums = t.ecartGraves < -6 ? 3 : 0; // voix fine : on donne de la présence
-    effets.eq.aigus = t.ecartAigus < -28 ? 4 : t.ecartAigus < -22 ? 2 : t.ecartAigus > -12 ? -3 : 0;
-    if (effets.eq.graves || effets.eq.mediums || effets.eq.aigus) {
-      effets.eq.actif = true;
-      explications.push(effets.eq.graves < 0 ? 'graves allégés' : effets.eq.mediums > 0 ? 'voix étoffée' : 'timbre rééquilibré');
-    }
+    const eq = effets.eq;
+    const voixFine = t.ecartGraves < -6;
+    // Coupe-bas : toujours (souffle du micro, "pops"), plus haut si le bas déborde
+    eq.coupeBas = t.ecartGraves > 8 ? 120 : t.ecartGraves > 4 ? 100 : 80;
+    eq.graves = t.ecartGraves > 8 ? -3 : voixFine ? 2 : 0;
+    eq.corps = t.ecartCorps > 9 ? -4 : t.ecartCorps > 6 ? -2 : voixFine ? 1 : 0;
+    eq.presence = t.ecartPresence < -20 ? 3 : t.ecartPresence < -16 ? 2 : t.ecartPresence > -8 ? -2 : 0;
+    eq.aigus = t.ecartAigus < -28 ? 4 : t.ecartAigus < -22 ? 2 : t.ecartAigus > -12 ? -3 : 0;
+    eq.actif = true;
+    const details = [`coupe-bas ${eq.coupeBas} Hz`];
+    if (eq.graves < 0) details.push('graves allégés');
+    if (eq.graves > 0) details.push('voix étoffée');
+    if (eq.corps < 0) details.push('effet « boîte » retiré');
+    if (eq.presence > 0) details.push('plus de présence');
+    if (eq.presence < 0 || eq.aigus < 0) details.push('aigus adoucis');
+    if (eq.aigus > 0) details.push('plus de brillance');
+    explications.push(`égaliseur : ${details.join(', ')}`);
     // 4. Sifflements
     const d = t.ecartAigus > -16 ? 55 : t.ecartAigus > -20 ? 40 : t.ecartAigus > -26 ? 28 : 18;
     effets.deesser = { actif: true, valeur: d };
@@ -216,20 +247,20 @@ export function reglagesMagie(r) {
 
   // 5. Régularité de la voix : plus elle varie, plus on compresse
   const c = r.dynamique > 14 ? 70 : r.dynamique > 10 ? 60 : r.dynamique > 7 ? 50 : 40;
-  effets.compresseur = { actif: true, valeur: c };
+  effets.compresseur = { ...effets.compresseur, actif: true, valeur: c, type: r.chant ? 'doux' : 'punchy' };
   explications.push('voix régularisée');
 
   // 6. Style : rap ou chant
   if (r.chant) {
-    effets.reverb = { actif: true, valeur: 35 };
-    effets.echo = { actif: true, valeur: 15 };
+    effets.reverb = { ...effets.reverb, actif: true, valeur: 35, type: 'plaque' };
+    effets.echo = { ...effets.echo, actif: true, valeur: 15 };
     autotune.actif = true;
     autotune.vitesse = 35;    // correction douce, naturelle
     autotune.intensite = 80;
-    explications.push('chant détecté : autotune doux, réverb et écho');
+    explications.push('chant détecté : autotune doux, compresseur doux, réverb « plaque » et écho');
   } else {
-    effets.reverb = { actif: true, valeur: 12 };
-    explications.push('rap détecté : voix nette, peu de réverb');
+    effets.reverb = { ...effets.reverb, actif: true, valeur: 12, type: 'piece' };
+    explications.push('rap détecté : compresseur punchy, voix nette, petite réverb');
   }
 
   // 7. Volume de la piste : la voix un peu au-dessus de l'instru (sinon niveau standard)
@@ -267,4 +298,228 @@ export async function lancerMagie() {
   if (rapport.saturee) avertissements.push('⚠️ ta voix sature (trop forte à l\'enregistrement) : baisse le niveau du micro et refais une prise, ça se corrige mal après.');
   if (rapport.trop_faible) avertissements.push('⚠️ ta voix est très faible : rapproche-toi du micro ou monte son niveau.');
   return { resume: explications, avertissements };
+}
+
+/* =====================================================================
+   MAGIE DU MORCEAU — toutes les pistes d'un coup
+   ---------------------------------------------------------------------
+   Comme Magie, mais sur tout le morceau, en regardant les pistes ENSEMBLE :
+   1. Le rôle de chaque piste :
+        - le rôle choisi sur la piste (Principale / Back / Ad-lib), sinon
+          le groupe (Backs / Ad-libs) ou le nom ("Back 1", "Adlib") s'il le dit ;
+        - sinon : la piste avec le plus de voix = la voix principale ;
+          une piste qui chante EN MÊME TEMPS qu'elle et presque aussi
+          longtemps = un back (doublage) ; en même temps mais peu = un ad-lib ;
+          À UN AUTRE MOMENT = une autre partie principale (un couplet…).
+   2. Chaque piste : les réglages de Magie, puis adaptés à son rôle
+      (backs plus bas et plus "derrière", ad-libs avec de l'écho).
+   3. Les volumes : la voix principale au-dessus de l'instru, les backs et
+      ad-libs calés SOUS la voix principale.
+   4. Gauche / droite : voix principale au centre, backs écartés de chaque
+      côté, ad-libs encore plus sur les côtés.
+   5. La place dans l'instru : on compare les fréquences de la voix et de
+      l'instru, on trouve où elles se marchent dessus (souvent 1 à 4 kHz)
+      et l'instru se creuse LÀ, seulement quand la voix est présente.
+   Tout tient en une seule action : Ctrl + Z annule tout d'un coup.
+   ===================================================================== */
+
+// Les zones où l'instru peut "cacher" la voix : bandes d'un tiers d'octave de 800 Hz à 5 kHz
+const CENTRES_CREUX = [800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000];
+const BANDES_CREUX = CENTRES_CREUX.map((f) => [f / 2 ** (1 / 6), f * 2 ** (1 / 6)]);
+
+const ROLES = { lead: 'voix principale', back: 'back / doublage', adlib: 'ad-lib' };
+
+const clipsDe = (piste) => (piste ? priseActive(piste)?.clips ?? [] : []);
+const dureeVoix = (piste) => clipsDe(piste).reduce((s, c) => s + c.duree, 0);
+
+/** Combien de secondes deux pistes chantent en même temps. */
+function chevauchement(a, b) {
+  let total = 0;
+  for (const x of clipsDe(a)) {
+    for (const y of clipsDe(b)) total += Math.max(0, Math.min(x.debut + x.duree, y.debut + y.duree) - Math.max(x.debut, y.debut));
+  }
+  return total;
+}
+
+function roleParNom(nom) {
+  if (/ad.?lib|ambiance/i.test(nom)) return 'adlib';
+  if (/back|ch(œ|oe)ur|doubl|dbl|harmo/i.test(nom)) return 'back';
+  return null;
+}
+
+/** Le rôle de chaque piste. Renvoie { roles: Map(id → rôle), lead }. */
+function repartirRoles(pistes) {
+  const roles = new Map();
+  for (const piste of pistes) {
+    const choisi = ['lead', 'back', 'adlib'].includes(piste.role) ? piste.role : null;
+    const r = choisi ?? (piste.groupe === 'backs' ? 'back' : piste.groupe === 'adlibs' ? 'adlib' : roleParNom(piste.nom));
+    if (r) roles.set(piste.id, r);
+  }
+  // La voix principale de référence : celle choisie (la plus longue s'il y en a plusieurs), sinon la plus longue des pistes libres
+  const plusLongue = (liste) => [...liste].sort((a, b) => dureeVoix(b) - dureeVoix(a))[0] ?? null;
+  const libres = pistes.filter((p) => !roles.has(p.id));
+  const lead = plusLongue(pistes.filter((p) => roles.get(p.id) === 'lead')) ?? plusLongue(libres);
+  if (lead) roles.set(lead.id, 'lead');
+  for (const p of libres) {
+    if (roles.has(p.id)) continue;
+    const d = Math.max(0.01, dureeVoix(p));
+    const ensemble = chevauchement(p, lead) / d; // part de la piste chantée avec la voix principale
+    if (ensemble < 0.3) roles.set(p.id, 'lead');   // un autre passage : couplet, refrain…
+    else roles.set(p.id, d >= 0.5 * dureeVoix(lead) ? 'back' : 'adlib');
+  }
+  return { roles, lead };
+}
+
+/** Spectre de la voix principale (passages forts de sa prise brute). */
+function spectreVoix(piste) {
+  const brut = etat.buffers.get(priseActive(piste)?.bufferId);
+  if (!brut) return null;
+  const signal = brut.getChannelData(0);
+  const niveaux = niveauxParTranche(signal, brut.sampleRate);
+  const debuts = tranchesFortes(niveaux, brut.sampleRate, signal.length, percentile(niveaux, 0.9) - 10, 60);
+  return debuts.length ? energieBandes(signal, brut.sampleRate, debuts, BANDES_CREUX) : null;
+}
+
+/** Spectre de l'instru, mesuré là où la voix principale chante. */
+function spectreInstru(projet, lead) {
+  const b = projet.instru ? etat.buffers.get(projet.instru.bufferId) : null;
+  if (!b) return null;
+  const mono = enMono(b);
+  let zones = clipsDe(lead).map((c) => [c.debut, Math.min(c.debut + c.duree, b.duration)]).filter(([a, z]) => z > a);
+  let total = zones.reduce((s, [a, z]) => s + z - a, 0);
+  if (total < 1) { zones = [[0, b.duration]]; total = b.duration; }
+  const debuts = [];
+  for (let k = 0; k < 60; k++) {
+    let t = ((k + 0.5) / 60) * total;
+    for (const [a, z] of zones) {
+      if (t <= z - a) { const i = Math.floor((a + t) * b.sampleRate); if (i + N_FFT <= mono.length) debuts.push(i); break; }
+      t -= z - a;
+    }
+  }
+  return debuts.length ? energieBandes(mono, b.sampleRate, debuts, BANDES_CREUX) : null;
+}
+
+/**
+ * Où creuser l'instru : la bande où la voix ET l'instru sont toutes les deux
+ * fortes (chacune comparée à sa propre moyenne). Plus l'instru y est chargée,
+ * plus on creuse (de 2 à 6 dB).
+ */
+function choisirCreux(sv, si) {
+  const relatif = (s) => { const m = s.reduce((a, b) => a + b, 0) / s.length; return s.map((x) => x - m); };
+  const v = relatif(sv), i = relatif(si);
+  let k = 0;
+  for (let j = 1; j < v.length; j++) if (v[j] + i[j] > v[k] + i[k]) k = j;
+  const gain = -Math.round(borner(3 + (i[k] - v[k]) * 0.5, 2, 6) * 2) / 2;
+  // Instru très chargée vers 3-4 kHz : on donnera un peu plus de présence à la voix
+  const instruBrillante = (i[6] + i[7]) / 2 > 1;
+  return { frequence: CENTRES_CREUX[k], gain, instruBrillante };
+}
+
+const texteFrequence = (f) => (f < 1000 ? `${f} Hz` : `${(f / 1000).toLocaleString('fr-FR')} kHz`);
+const textePan = (pan) => (Math.abs(pan) < 0.03 ? 'au centre' : `${pan < 0 ? 'gauche' : 'droite'} ${Math.round(Math.abs(pan) * 100)}`);
+
+/** Gauche / droite : un d'un côté, un de l'autre, de plus en plus écartés. */
+function placer(liste, premierCote, depart, pasEcart, max) {
+  const pans = new Map();
+  liste.forEach((piste, i) => {
+    const cote = i % 2 === 0 ? premierCote : -premierCote;
+    pans.set(piste.id, cote * Math.min(max, depart + pasEcart * Math.floor(i / 2)));
+  });
+  return pans;
+}
+
+/**
+ * Le bouton « Magie du morceau ».
+ * @param {(i: number, n: number, nom: string) => void} [surProgression]
+ * @returns {Promise<{ lignes: string[], avertissements: string[] }>}
+ */
+export async function lancerMagieMorceau(surProgression = () => {}) {
+  const projet = etat.projet;
+  const pistes = projet.pistes.filter((p) => !p.muet && clipsDe(p).length && etat.buffers.get(priseActive(p).bufferId));
+  if (!pistes.length) throw new Error('Enregistre au moins une prise : Magie du morceau a besoin d\'entendre tes voix.');
+
+  // 1. Écouter chaque piste
+  const avertissements = [];
+  const rapports = new Map();
+  for (const [i, piste] of pistes.entries()) {
+    surProgression(i + 1, pistes.length, piste.nom);
+    try {
+      rapports.set(piste.id, await analyserPourMagie(priseActive(piste), projet));
+    } catch (erreur) {
+      avertissements.push(`« ${piste.nom} » laissée telle quelle : ${erreur.message}`);
+    }
+  }
+  const analysees = pistes.filter((p) => rapports.has(p.id));
+  if (!analysees.length) throw new Error(avertissements[0] ?? 'Aucune piste n\'a pu être analysée.');
+
+  // 2. Les rôles, et la place de la voix dans l'instru
+  const { roles, lead } = repartirRoles(analysees);
+  let creux = null;
+  if (lead && projet.instru) {
+    const sv = spectreVoix(lead);
+    const si = spectreInstru(projet, lead);
+    if (sv && si) creux = choisirCreux(sv, si);
+  }
+
+  // 3. Les niveaux : la voix principale au-dessus de l'instru, le reste dessous
+  const instruDb = [...rapports.values()][0].instruDb;
+  const cibleLead = instruDb != null ? borner(instruDb + 2, -24, -10) : -16;
+  const ECART = { lead: 0, back: -7, adlib: -5 };
+  const volumeGroupe = (piste) => (piste.groupe ? projet.groupes[piste.groupe]?.volume ?? 1 : 1);
+  const volumePour = (piste, cible, min) => Math.round(borner(dbVersGain(cible - rapports.get(piste.id).voixDb) / Math.max(0.05, volumeGroupe(piste)), min, 1.5) * 100) / 100;
+  // Backs et ad-libs se calent sur le niveau RÉEL de la voix principale (même si son volume a atteint la limite)
+  const niveauLead = lead ? rapports.get(lead.id).voixDb + versDb(volumePour(lead, cibleLead, 0.4) * volumeGroupe(lead)) : cibleLead;
+
+  // 4. Gauche / droite. Un seul back reste au centre, sous la voix (comme un doublage).
+  const parRole = (role) => analysees.filter((p) => roles.get(p.id) === role);
+  const backs = parRole('back');
+  const pans = new Map([
+    ...(backs.length === 1 ? [[backs[0].id, 0]] : placer(backs, -1, 0.35, 0.15, 0.7)),
+    ...placer(parRole('adlib'), 1, 0.55, 0.1, 0.8), // ad-libs : à droite d'abord
+  ]);
+
+  const reglages = new Map();
+  const lignes = [];
+  for (const piste of analysees) {
+    const r = rapports.get(piste.id);
+    const role = roles.get(piste.id);
+    const { effets, autotune } = reglagesMagie(r);
+    const eq = effets.eq;
+    if (role === 'back') {
+      eq.coupeBas = Math.max(eq.coupeBas, 150);
+      eq.presence = Math.max(-6, eq.presence - 2); // moins de consonnes : le back reste derrière
+      effets.reverb = { ...effets.reverb, actif: true, valeur: Math.max(effets.reverb.valeur, 30), type: 'salle' };
+      effets.echo = { ...effets.echo, actif: false };
+      effets.compresseur = { ...effets.compresseur, valeur: Math.min(85, effets.compresseur.valeur + 10) };
+    } else if (role === 'adlib') {
+      eq.coupeBas = Math.max(eq.coupeBas, 150);
+      effets.reverb = { ...effets.reverb, actif: true, valeur: Math.max(effets.reverb.valeur, 25) };
+      effets.echo = { ...effets.echo, actif: true, valeur: 30, type: 'pingpong' };
+    } else if (creux?.instruBrillante) {
+      eq.presence = Math.min(6, eq.presence + 1);
+    }
+    eq.actif = true;
+    const volume = role === 'lead' ? volumePour(piste, cibleLead, 0.4) : volumePour(piste, niveauLead + ECART[role], 0.15);
+    const pan = role === 'lead' ? 0 : pans.get(piste.id) ?? 0;
+    reglages.set(piste.id, { effets, autotune, volume, pan });
+    lignes.push(`${piste.nom} : ${ROLES[role]}${r.chant ? ' (chant)' : ''}, ${textePan(pan)}, volume ${Math.round(volume * 100)} %`);
+    if (r.saturee) avertissements.push(`⚠️ « ${piste.nom} » sature (trop forte à l'enregistrement) : refais-la plus bas si tu peux.`);
+    if (r.trop_faible) avertissements.push(`⚠️ « ${piste.nom} » est très faible : rapproche-toi du micro pour la prochaine prise.`);
+  }
+  if (creux) lignes.push(`instru creusée vers ${texteFrequence(creux.frequence)} (${creux.gain} dB) quand la voix est là`);
+
+  modifier('Magie du morceau', (p) => {
+    for (const [id, rg] of reglages) {
+      const x = p.pistes.find((pp) => pp.id === id);
+      if (!x) continue;
+      x.effets = rg.effets;
+      x.autotune = { ...rg.autotune, direct: x.autotune?.direct ?? true };
+      x.volume = rg.volume;
+      x.pan = rg.pan;
+    }
+    if (creux && p.instru) p.instru.creux = { actif: true, frequence: creux.frequence, gain: creux.gain };
+    p.master.mastering = true;
+  });
+
+  return { lignes, avertissements };
 }

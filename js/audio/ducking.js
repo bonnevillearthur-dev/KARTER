@@ -16,6 +16,7 @@ import { definirFournisseurs, sonsDuProjet } from './sons.js';
 
 const FREQUENCE = 50;   // valeurs par seconde
 let courbe = null;
+let presence = null;    // 0 à 1 : la voix est-elle là ? (pour le creux de l'instru)
 let signature = '';
 let minuterie = null;
 
@@ -30,17 +31,23 @@ const numero = (objet) => {
 
 function calculerSignature() {
   const p = etat.projet;
-  if (!p.ducking.actif) return 'eteint';
+  const creux = !!p.instru?.creux?.actif;
+  if (!p.ducking.actif && !creux) return 'eteint';
   const sons = sonsDuProjet();
-  return JSON.stringify([p.ducking.valeur, p.bpm, p.pistes.map((piste) => [
+  return JSON.stringify([p.ducking.actif, creux, p.ducking.valeur, p.bpm, p.pistes.map((piste) => [
     pisteAudible(p, piste), (priseActive(piste)?.clips ?? []).map((c) => [c.debut, c.offset, c.duree, numero(sons.clip(piste, c))]),
   ])]);
 }
 
-/** La courbe de volume de l'instru (1 = normal, 0,3 = baissée de 70 %). */
-export function calculerCourbeDucking(projet = etat.projet, sons = sonsDuProjet()) {
+/**
+ * Les deux courbes calculées à partir des voix :
+ *   - ducking : le volume de l'instru (1 = normal, 0,3 = baissée de 70 %) ;
+ *   - presence : 0 = pas de voix, 1 = voix bien là (indépendant du volume des pistes).
+ */
+export function calculerCourbes(projet = etat.projet, sons = sonsDuProjet()) {
   const n = Math.ceil(dureeProjet(projet, etat.buffers) * FREQUENCE) + 1;
   const niveau = new Float32Array(n);
+  const niveauBrut = new Float32Array(n);
   for (const piste of projet.pistes) {
     if (!pisteAudible(projet, piste)) continue;
     for (const clip of priseActive(piste)?.clips ?? []) {
@@ -54,8 +61,10 @@ export function calculerCourbeDucking(projet = etat.projet, sons = sonsDuProjet(
         const debut = Math.floor((clip.offset + k / FREQUENCE) * buffer.sampleRate);
         let somme = 0;
         for (let i = 0; i < parCase; i++) { const v = donnees[debut + i] ?? 0; somme += v * v; }
-        const rms = Math.sqrt(somme / parCase) * piste.volume;
+        const brut = Math.sqrt(somme / parCase);
+        const rms = brut * piste.volume;
         if (rms > niveau[premiere + k]) niveau[premiere + k] = rms;
+        if (brut > niveauBrut[premiere + k]) niveauBrut[premiere + k] = brut;
       }
     }
   }
@@ -71,19 +80,36 @@ export function calculerCourbeDucking(projet = etat.projet, sons = sonsDuProjet(
     g += (cible - g) * (cible < g ? descente : remontee);
     resultat[i] = g;
   }
-  return resultat;
+  // Présence : la voix compte dès -40 dB, pleinement vers -30 dB ; arrivée en 40 ms, départ en 300 ms
+  const presenceVoix = new Float32Array(n);
+  const arrivee = 1 - Math.exp(-1 / (FREQUENCE * 0.04));
+  const depart = 1 - Math.exp(-1 / (FREQUENCE * 0.3));
+  let pr = 0;
+  for (let i = 0; i < n; i++) {
+    const cible = Math.min(1, Math.max(0, (niveauBrut[i] - 0.01) / 0.02));
+    pr += (cible - pr) * (cible > pr ? arrivee : depart);
+    presenceVoix[i] = pr;
+  }
+  return { ducking: resultat, presence: presenceVoix };
+}
+
+/** La courbe de volume de l'instru (1 = normal, 0,3 = baissée de 70 %). */
+export function calculerCourbeDucking(projet = etat.projet, sons = sonsDuProjet()) {
+  return calculerCourbes(projet, sons).ducking;
 }
 
 function verifier() {
   const s = calculerSignature();
   if (s === signature) return;
   signature = s;
-  courbe = s === 'eteint' ? null : calculerCourbeDucking();
-  notifier('traitement'); // le lecteur relance la lecture avec la nouvelle courbe
+  const courbes = s === 'eteint' ? null : calculerCourbes();
+  courbe = etat.projet.ducking.actif ? courbes?.ducking ?? null : null;
+  presence = etat.projet.instru?.creux?.actif ? courbes?.presence ?? null : null;
+  notifier('traitement'); // le lecteur relance la lecture avec les nouvelles courbes
 }
 
 export function activerDucking() {
-  definirFournisseurs({ ducking: () => courbe });
+  definirFournisseurs({ ducking: () => courbe, presence: () => presence });
   surChangement((type) => {
     if (!['projet', 'charge', 'buffers', 'traitement'].includes(type)) return;
     clearTimeout(minuterie);

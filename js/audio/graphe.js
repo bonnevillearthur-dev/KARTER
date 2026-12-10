@@ -9,12 +9,14 @@
 
    Schéma pour UNE piste de voix :
 
-   [morceaux de voix] → égaliseur (graves, médiums, aigus) → distorsion/radio
-        → compresseur → panoramique → volume → automation ──┬──► groupe ou master
-                                                             ├──► envoi réverb ──► [réverb commune]
-                                                             └──► envoi écho   ──► [écho commun]
+   [morceaux de voix] → égaliseur (coupe-bas + 5 bandes) → distorsion/radio
+        → compresseur (4 types) → panoramique → volume → automation ──┬──────────────► groupe ou master
+                                                       ├──► envoi écho ──► [écho de la piste, 5 types] ──┘
+                                                       └──► envoi réverb ──► [réverb commune du type choisi]
 
    Le MASTER (tout le morceau) :
+   L'INSTRU : égaliseur → volume → creux (la place de la voix) → ducking → master
+
    [pistes + instru + réverb + écho] → égaliseur master → compresseur master
         → mastering (compression + limiteur) → volume général → sortie
    ===================================================================== */
@@ -28,15 +30,49 @@ const LISSAGE = 0.02; // les réglages changent en 20 ms : évite les "clics" qu
 /*                Conversions : réglages simples → valeurs audio        */
 /* ------------------------------------------------------------------ */
 
-/** Intensité 0-100 du compresseur → réglages techniques. */
-export function parametresCompresseur(valeur) {
+/**
+ * Les TYPES de compresseur. Même bouton d'intensité, mais un caractère différent :
+ *   attaque = vitesse à laquelle il réagit (lent = laisse passer le "claquant" des consonnes) ;
+ *   relâche = vitesse à laquelle il lâche la voix ;
+ *   genou   = douceur de l'entrée en action (grand = très progressif).
+ */
+export const TYPES_COMPRESSEUR = {
+  naturel: { texte: 'Naturel', aide: 'Polyvalent : la voix devient régulière sans changer de caractère.', attaque: 0.005, relache: 0.15, genou: 6, ratio: 1, seuil: 0 },
+  doux: { texte: 'Doux', aide: 'Très progressif, comme les vieux compresseurs « opto » : idéal pour le chant et les voix calmes.', attaque: 0.02, relache: 0.4, genou: 20, ratio: 0.6, seuil: 0 },
+  punchy: { texte: 'Punchy', aide: 'Laisse passer l\'attaque des mots puis tient la voix : le rap claque et reste devant.', attaque: 0.03, relache: 0.08, genou: 3, ratio: 1.2, seuil: 0 },
+  ecrase: { texte: 'Écrasé', aide: 'Compression à fond, style rap US / radio : voix plate, très dense et très présente.', attaque: 0.001, relache: 0.05, genou: 0, ratio: 2.5, seuil: -4 },
+};
+
+/** Intensité 0-100 du compresseur (et son type) → réglages techniques. */
+export function parametresCompresseur(valeur, type = 'naturel') {
+  const t = TYPES_COMPRESSEUR[type] ?? TYPES_COMPRESSEUR.naturel;
   const v = valeur / 100;
-  const seuil = -6 - v * 30;        // de -6 dB à -36 dB : plus c'est bas, plus ça compresse
-  const ratio = 1.5 + v * 8.5;      // de 1,5:1 à 10:1
+  const seuil = -6 - v * 30 + t.seuil;                  // de -6 dB à -36 dB : plus c'est bas, plus ça compresse
+  const ratio = Math.min(20, 1 + (0.5 + v * 8.5) * t.ratio); // de 1,5:1 à 10:1 pour le type Naturel
   // On remonte le volume pour compenser ce que la compression a enlevé ("gain de compensation")
   const compensationDb = -seuil * (1 - 1 / ratio) * 0.45;
-  return { seuil, ratio, compensation: Math.pow(10, compensationDb / 20) };
+  return { seuil, ratio, compensation: Math.pow(10, compensationDb / 20), attaque: t.attaque, relache: t.relache, genou: t.genou };
 }
+
+/**
+ * Les TYPES d'écho. "temps" est en temps musicaux (calé sur le tempo),
+ * sauf pour le slap, en secondes. "retour" = force des répétitions.
+ */
+export const TYPES_ECHO = {
+  pointee: { texte: 'Croche pointée', aide: 'Le réglage le plus utilisé en rap : la répétition tombe entre les temps.', temps: 0.75, retour: 0.38, filtre: 3500 },
+  noire: { texte: 'Noire', aide: 'Une répétition à chaque temps : simple et bien en rythme.', temps: 1, retour: 0.35, filtre: 3500 },
+  pingpong: { texte: 'Ping-pong', aide: 'Les répétitions sautent de gauche à droite : parfait pour les ad-libs.', temps: 0.5, retour: 0.45, filtre: 4000, pingpong: true },
+  slap: { texte: 'Slap', aide: 'Une seule répétition très rapide (0,1 s) : épaissit la voix sans « écho » visible.', secondes: 0.11, retour: 0.08, filtre: 6000 },
+  long: { texte: 'Long', aide: 'Répétitions lentes (2 temps) qui durent : pour les fins de phrases et les ambiances.', temps: 2, retour: 0.55, filtre: 2500 },
+};
+
+/** Les TYPES de réverb (des "pièces" différentes). */
+export const TYPES_REVERB = {
+  piece: { texte: 'Petite pièce', aide: 'Courte et discrète : la voix reste devant, juste un peu d\'air. Parfait pour le rap.', duree: 0.8, fermeture: 0.5 },
+  salle: { texte: 'Salle', aide: 'L\'effet de salle classique, polyvalent.', duree: 2.2, fermeture: 0.6 },
+  plaque: { texte: 'Plaque', aide: 'Brillante et dense, la réverb des voix de studio : idéale pour le chant.', duree: 1.6, fermeture: 0.25 },
+  cathedrale: { texte: 'Cathédrale', aide: 'Très longue et sombre : effet planant, à doser avec soin.', duree: 4.5, fermeture: 0.7 },
+};
 
 /** Courbe de saturation : plus "quantite" est grand, plus le son est écrasé. */
 function courbeDistorsion(quantite) {
@@ -52,28 +88,31 @@ function courbeDistorsion(quantite) {
 
 /** Réponse de réverb synthétique : un bruit qui s'éteint doucement (comme l'écho d'une pièce). */
 const cacheReverb = new Map();
-function reponseReverb(ctx) {
+function reponseReverb(ctx, type = 'salle') {
   const sr = ctx.sampleRate;
-  if (!cacheReverb.has(sr)) {
-    const duree = 2.2;
+  const { duree, fermeture } = TYPES_REVERB[type] ?? TYPES_REVERB.salle;
+  const cle = `${sr}-${type}`;
+  if (!cacheReverb.has(cle)) {
     const n = Math.floor(sr * duree);
     const canaux = [new Float32Array(n), new Float32Array(n)];
     let graine = 12345;
     const hasard = () => { graine = (graine * 16807) % 2147483647; return graine / 2147483647 * 2 - 1; };
+    // Même volume ressenti quelle que soit la longueur (une réverb longue a plus d'énergie)
+    const niveau = Math.sqrt(2.2 / duree);
     for (const canal of canaux) {
       let filtre = 0;
       for (let i = 0; i < n; i++) {
         const t = i / sr;
-        const enveloppe = Math.pow(1 - t / duree, 2) * Math.exp(-t * 2.5);
+        const enveloppe = Math.pow(1 - t / duree, 2) * Math.exp(-t * 5.5 / duree);
         // Petit filtre passe-bas qui se ferme avec le temps : la queue de réverb est plus sombre
-        const lissage = 0.25 + 0.6 * (t / duree);
+        const lissage = 0.25 + fermeture * (t / duree);
         filtre = filtre * lissage + hasard() * (1 - lissage);
-        canal[i] = filtre * enveloppe * (t < 0.008 ? t / 0.008 : 1);
+        canal[i] = filtre * enveloppe * niveau * (t < 0.008 ? t / 0.008 : 1);
       }
     }
-    cacheReverb.set(sr, canaux);
+    cacheReverb.set(cle, canaux);
   }
-  const canaux = cacheReverb.get(sr);
+  const canaux = cacheReverb.get(cle);
   const buffer = ctx.createBuffer(2, canaux[0].length, sr);
   buffer.copyToChannel(canaux[0], 0);
   buffer.copyToChannel(canaux[1], 1);
@@ -129,10 +168,24 @@ export function creerChainePiste(ctx) {
     pan: ctx.createStereoPanner(),
     volume: ctx.createGain(),
     autoVolume: ctx.createGain(),
+    sortie: ctx.createGain(),
     envoiReverb: ctx.createGain(),
     autoReverb: ctx.createGain(),
     envoiEcho: ctx.createGain(),
     autoEcho: ctx.createGain(),
+    // L'écho de la piste (chacune a le sien : son type peut changer d'une piste à l'autre).
+    // Deux lignes de retard A et B : en mono, A se répète seule ; en ping-pong, A (gauche) et B (droite) se renvoient le son.
+    echoA: ctx.createDelay(4),
+    echoB: ctx.createDelay(4),
+    echoFiltreA: ctx.createBiquadFilter(),
+    echoFiltreB: ctx.createBiquadFilter(),
+    echoAversA: ctx.createGain(),
+    echoAversB: ctx.createGain(),
+    echoBversA: ctx.createGain(),
+    echoSortieA: ctx.createGain(),
+    echoSortieB: ctx.createGain(),
+    echoPanA: ctx.createStereoPanner(),
+    echoPanB: ctx.createStereoPanner(),
   };
   // Égaliseur : les types, fréquences et Q viennent de bandes-eq.js (même définition que l'écran)
   n.coupeBas.type = 'highpass'; n.coupeBas.frequency.value = 10; n.coupeBas.Q.value = 0.7071;
@@ -143,16 +196,35 @@ export function creerChainePiste(ctx) {
   n.compresseur.attack.value = 0.005;
   n.compresseur.release.value = 0.15;
   n.compresseur.knee.value = 6;
+  n.echoFiltreA.type = n.echoFiltreB.type = 'lowpass';
 
   // Câblage
   n.entree.connect(n.coupeBas).connect(n.graves).connect(n.corps).connect(n.mediums).connect(n.presence).connect(n.aigus);
   n.aigus.connect(n.distSec).connect(n.compresseur);
   n.aigus.connect(n.distSaturation).connect(n.distPasseHaut).connect(n.distPasseBas).connect(n.distHumide).connect(n.compresseur);
-  n.compresseur.connect(n.compensation).connect(n.pan).connect(n.volume).connect(n.autoVolume);
-  n.autoVolume.connect(n.envoiReverb).connect(n.autoReverb);
-  n.autoVolume.connect(n.envoiEcho).connect(n.autoEcho);
+  n.compresseur.connect(n.compensation).connect(n.pan).connect(n.volume).connect(n.autoVolume).connect(n.sortie);
+  n.autoVolume.connect(n.envoiReverb).connect(n.autoReverb); // → réverb commune (branchée par brancherBus)
+  n.autoVolume.connect(n.envoiEcho).connect(n.autoEcho).connect(n.echoA);
+  // Écho : chaque passage dans la boucle est plus doux et plus sombre (filtre passe-bas)
+  n.echoA.connect(n.echoFiltreA);
+  n.echoFiltreA.connect(n.echoAversA).connect(n.echoA);
+  n.echoFiltreA.connect(n.echoAversB).connect(n.echoB);
+  n.echoB.connect(n.echoFiltreB).connect(n.echoBversA).connect(n.echoA);
+  n.echoA.connect(n.echoSortieA).connect(n.echoPanA).connect(n.sortie);
+  n.echoB.connect(n.echoSortieB).connect(n.echoPanB).connect(n.sortie);
 
   let derniereDistorsion = null;
+  let bpm = 90;
+  let bus = null;
+  let reverbBranchee = null;
+
+  /** Branche l'envoi de réverb sur la réverb commune du bon type. */
+  function brancherReverb(type) {
+    if (!bus || type === reverbBranchee) return;
+    if (reverbBranchee) n.autoReverb.disconnect();
+    n.autoReverb.connect(bus.reverb(type));
+    reverbBranchee = type;
+  }
 
   /**
    * Applique les réglages de la piste.
@@ -182,46 +254,63 @@ export function creerChainePiste(ctx) {
     regler(n.distPasseHaut.frequency, radio ? 300 + d.valeur * 4 : 20, ctx);
     regler(n.distPasseBas.frequency, radio ? 3400 - d.valeur * 10 : 20000, ctx);
 
-    // Compresseur (désactivé = ratio 1:1, il ne fait plus rien)
-    const c = parametresCompresseur(e.compresseur.valeur);
+    // Compresseur (désactivé = ratio 1:1, il ne fait plus rien) ; le type change son caractère
+    const c = parametresCompresseur(e.compresseur.valeur, e.compresseur.type);
     regler(n.compresseur.threshold, e.compresseur.actif ? c.seuil : 0, ctx);
     regler(n.compresseur.ratio, e.compresseur.actif ? c.ratio : 1, ctx);
     regler(n.compensation.gain, e.compresseur.actif ? c.compensation : 1, ctx);
+    regler(n.compresseur.attack, c.attaque);
+    regler(n.compresseur.release, c.relache);
+    regler(n.compresseur.knee, c.genou);
 
     regler(n.pan.pan, piste.pan, ctx);
     regler(n.volume.gain, gainVolume, ctx);
+    brancherReverb(TYPES_REVERB[e.reverb.type] ? e.reverb.type : 'salle');
     regler(n.envoiReverb.gain, automations.reverb ? 1 : (e.reverb.actif ? (e.reverb.valeur / 100) * 0.8 : 0), ctx);
     regler(n.envoiEcho.gain, automations.echo ? 1 : (e.echo.actif ? (e.echo.valeur / 100) * 0.7 : 0), ctx);
+
+    // Écho : temps (calé sur le tempo), répétitions, couleur, gauche / droite
+    const te = TYPES_ECHO[e.echo.type] ?? TYPES_ECHO.pointee;
+    const temps = te.secondes ?? (60 / bpm) * te.temps;
+    regler(n.echoA.delayTime, temps);
+    regler(n.echoB.delayTime, temps);
+    regler(n.echoFiltreA.frequency, te.filtre);
+    regler(n.echoFiltreB.frequency, te.filtre);
+    regler(n.echoAversA.gain, te.pingpong ? 0 : te.retour);
+    regler(n.echoAversB.gain, te.pingpong ? te.retour : 0);
+    regler(n.echoBversA.gain, te.pingpong ? te.retour : 0);
+    regler(n.echoSortieB.gain, te.pingpong ? 1 : 0);
+    // (en mono, le son envoyé est déjà placé à gauche / droite comme la voix : on n'y touche pas)
+    regler(n.echoPanA.pan, te.pingpong ? -0.85 : 0);
+    regler(n.echoPanB.pan, te.pingpong ? 0.85 : 0);
   }
 
-  return { noeuds: n, entree: n.entree, sortie: n.autoVolume, envoiReverb: n.autoReverb, envoiEcho: n.autoEcho, appliquer };
+  return {
+    noeuds: n, entree: n.entree, sortie: n.sortie, envoiReverb: n.autoReverb, envoiEcho: n.autoEcho, appliquer,
+    /** La réverb commune à utiliser (voir creerBusEffets). */
+    brancherBus(b) { bus = b; },
+    /** Le tempo du morceau (pour caler l'écho), à donner avant appliquer(). */
+    reglerTempo(nouveauBpm) { bpm = nouveauBpm; },
+  };
 }
 
-/** Réverb et écho communs (un seul de chaque, partagé par toutes les pistes : c'est plus léger). */
-export function creerBusEffets(ctx, sortie, bpm) {
-  const reverb = ctx.createConvolver();
-  reverb.buffer = reponseReverb(ctx);
-  const retourReverb = ctx.createGain();
-  reverb.connect(retourReverb).connect(sortie);
-
-  const entreeEcho = ctx.createGain();
-  const delai = ctx.createDelay(4);
-  const retourEcho = ctx.createGain();
-  const filtreEcho = ctx.createBiquadFilter();
-  const reinjection = ctx.createGain();
-  filtreEcho.type = 'lowpass'; filtreEcho.frequency.value = 3500;
-  reinjection.gain.value = 0.38;
-  entreeEcho.connect(delai);
-  delai.connect(filtreEcho).connect(reinjection).connect(delai); // la boucle de l'écho : chaque répétition est plus faible
-  delai.connect(retourEcho).connect(sortie);
-
-  function reglerTempo(nouveauBpm, immediat = false) {
-    // Écho calé sur le tempo : une croche pointée (3/4 de temps), le réglage le plus utilisé en rap
-    regler(delai.delayTime, (60 / nouveauBpm) * 0.75, ctx, immediat);
+/**
+ * Les réverbs communes : une par TYPE utilisé (petite pièce, salle…), partagée
+ * par toutes les pistes de ce type : c'est plus léger qu'une réverb par piste.
+ * Elles sont créées à la demande, la première fois qu'une piste en a besoin.
+ */
+export function creerBusEffets(ctx, sortie) {
+  const reverbs = new Map();
+  function reverb(type) {
+    if (!reverbs.has(type)) {
+      const convolution = ctx.createConvolver();
+      convolution.buffer = reponseReverb(ctx, type);
+      convolution.connect(sortie);
+      reverbs.set(type, convolution);
+    }
+    return reverbs.get(type);
   }
-  delai.delayTime.value = (60 / bpm) * 0.75;
-
-  return { entreeReverb: reverb, entreeEcho, reglerTempo };
+  return { reverb };
 }
 
 /* ------------------------------------------------------------------ */
@@ -268,7 +357,7 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
       .connect(m.masteringComp).connect(m.masteringGain).connect(m.limiteur).connect(m.volume).connect(destination);
   }
 
-  const bus = creerBusEffets(ctx, m.entree, projet.bpm);
+  const bus = creerBusEffets(ctx, m.entree);
 
   /* ---------- Groupes (bus) ---------- */
   const groupes = {};
@@ -278,13 +367,42 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
   }
 
   /* ---------- Instru ---------- */
+  // Le CREUX : on retire à l'instru une partie de la zone de fréquences de la voix,
+  // et seulement quand la voix est là (courbe "presence").
+  //   instru → volume ─┬────────────────────────────────────────────► somme → ducking → master
+  //                    └─► passe-bande → présence voix → profondeur (négative) ─┘
+  // Retrancher la bande de fréquences revient à un égaliseur "en cloche" vers le bas.
+  // Égaliseur de l'instru : mêmes réglages que celui des voix (bandes-eq.js)
+  const instruEq = { coupeBas: ctx.createBiquadFilter() };
+  instruEq.coupeBas.type = 'highpass'; instruEq.coupeBas.frequency.value = 10; instruEq.coupeBas.Q.value = 0.7071;
+  let dernierFiltre = instruEq.coupeBas;
+  for (const b of BANDES_EQ) {
+    const f = ctx.createBiquadFilter();
+    f.type = b.type; f.frequency.value = b.f; f.Q.value = b.q;
+    dernierFiltre.connect(f);
+    dernierFiltre = f;
+    instruEq[b.cle] = f;
+  }
   const instruVolume = ctx.createGain();
+  dernierFiltre.connect(instruVolume);
+  const instruSomme = ctx.createGain();
   const instruDucking = ctx.createGain();
-  instruVolume.connect(instruDucking).connect(m.entree);
+  const creuxBande = ctx.createBiquadFilter();
+  const creuxPresence = ctx.createGain();
+  const creuxProfondeur = ctx.createGain();
+  creuxBande.type = 'bandpass';
+  creuxBande.Q.value = 1.2;
+  creuxPresence.gain.value = 0;
+  creuxProfondeur.gain.value = 0;
+  instruVolume.connect(instruSomme).connect(instruDucking).connect(m.entree);
+  instruVolume.connect(creuxBande).connect(creuxPresence).connect(creuxProfondeur).connect(instruSomme);
+  if (sons.presence && projet.instru?.creux?.actif && !sansMaster) {
+    planifierCourbe(creuxPresence.gain, sons.presence, 50, position, heure, fin);
+  }
   if (avecInstru && sons.instru && position < Math.min(fin, sons.instru.duration)) {
     const src = ctx.createBufferSource();
     src.buffer = sons.instru;
-    src.connect(instruVolume);
+    src.connect(instruEq.coupeBas);
     const duree = Math.min(fin, sons.instru.duration) - position;
     src.start(heure, position, duree);
     sources.push(src);
@@ -300,8 +418,7 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     if (pistesSeules && !pistesSeules.has(piste.id)) continue;
     const chaine = creerChainePiste(ctx);
     chaine.sortie.connect(piste.groupe ? groupes[piste.groupe] : m.entree);
-    chaine.envoiReverb.connect(bus.entreeReverb);
-    chaine.envoiEcho.connect(bus.entreeEcho);
+    chaine.brancherBus(bus);
     chaines.set(piste.id, chaine);
 
     const prise = priseActive(piste);
@@ -355,6 +472,16 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     const instruAudible = p.instru && !p.instru.muet && !unSolo;
     r(instruVolume.gain, instruAudible ? p.instru.volume : 0);
     if (!p.ducking.actif) r(instruDucking.gain, 1);
+    if (p.instru?.eq) {
+      for (const b of BANDES_EQ) r(instruEq[b.cle].gain, gainBande(p.instru.eq, b.cle));
+      r(instruEq.coupeBas.frequency, frequenceCoupeBas(p.instru.eq));
+    }
+    const creux = p.instru?.creux;
+    if (creux) {
+      r(creuxBande.frequency, creux.frequence);
+      // -3 dB → on retranche 29 % de la bande ; -6 dB → 50 %
+      r(creuxProfondeur.gain, creux.actif ? -(1 - Math.pow(10, Math.min(0, creux.gain) / 20)) : 0);
+    }
 
     // Groupes
     for (const nom of ['backs', 'adlibs']) {
@@ -370,6 +497,7 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
       for (const lane of p.automation) {
         if (lane.pisteId === piste.id && lane.points.length) autos[lane.parametre] = true;
       }
+      chaine.reglerTempo(p.bpm);
       chaine.appliquer(piste, pisteAudible(p, piste) ? piste.volume : 0, autos, immediat);
     }
 
@@ -389,7 +517,6 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     r(m.limiteur.threshold, mastering ? -1.2 : 0);
     r(m.limiteur.ratio, mastering ? 20 : 1);
     r(m.volume.gain, p.master.volume);
-    bus.reglerTempo(p.bpm, immediat);
   }
 
   // Premier réglage : immédiat (sans lissage), pour ne pas entendre une montée de volume au démarrage
