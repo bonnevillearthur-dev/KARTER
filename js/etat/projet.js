@@ -39,7 +39,8 @@ export function effetsParDefaut() {
     bruit: { actif: false, valeur: 40 },        // réduction de bruit
     gate: { actif: false, valeur: 30 },         // noise gate
     deesser: { actif: false, valeur: 30 },      // dé-esseur
-    eq: { actif: true, graves: 0, mediums: 0, aigus: 0 }, // égaliseur (en dB)
+    // égaliseur : 5 bandes en dB + coupe-bas en Hz (0 = éteint), voir audio/bandes-eq.js
+    eq: { actif: true, coupeBas: 0, graves: 0, corps: 0, mediums: 0, presence: 0, aigus: 0 },
     compresseur: { actif: true, valeur: 45 },
     reverb: { actif: true, valeur: 20 },
     echo: { actif: false, valeur: 25 },

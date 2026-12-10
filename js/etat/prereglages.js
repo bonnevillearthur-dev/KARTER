@@ -122,7 +122,7 @@ export const PREREGLAGES = [
 function toutEteint() {
   const e = effetsParDefaut();
   for (const effet of Object.values(e)) effet.actif = false;
-  e.eq.graves = e.eq.mediums = e.eq.aigus = 0;
+  e.eq.coupeBas = e.eq.graves = e.eq.corps = e.eq.mediums = e.eq.presence = e.eq.aigus = 0;
   return e;
 }
 

@@ -576,3 +576,15 @@ kbd {
 .btn-montage:hover { border-color: var(--violet); }
 .mt-sep { width: 1px; height: 20px; background: var(--ligne-2); margin: 0 4px; }
 .mt-libelle { font-size: 11px; color: #8E88A6; }
+
+/* ---- Égaliseur graphique (ui/egaliseur.js) ---- */
+.fx-carte.fx-carte-large { grid-column: 1 / -1; }
+.egaliseur { display: flex; flex-direction: column; gap: 8px; }
+.eq-prereglages { display: flex; flex-wrap: wrap; gap: 5px; }
+.eq-zone { width: 100%; height: 170px; background: #14121F; border: 1px solid var(--ligne); border-radius: 8px; }
+.eq-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.eq-curseurs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 14px; }
+.eq-curseur { display: grid; grid-template-columns: 62px 1fr 52px; align-items: center; gap: 6px; font-size: 11px; }
+.eq-nom { font-weight: 600; }
+.eq-curseur input { width: 100%; margin: 0; }
+.eq-valeur { text-align: right; color: var(--texte); font-variant-numeric: tabular-nums; }

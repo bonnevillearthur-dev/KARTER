@@ -17,6 +17,7 @@
    les entendre. Les autres changent instantanément.
    ===================================================================== */
 
+import { creerEgaliseur } from '../egaliseur.js';
 import { etat, modifier, pisteSelectionnee, basculerComparaison } from '../../etat/etat.js';
 import { effetsParDefaut } from '../../etat/projet.js';
 import { tousLesPrereglages, prereglageActuel, appliquerPrereglage, sauverPrereglagePerso } from '../../etat/prereglages.js';
@@ -134,16 +135,9 @@ function carteEffet(piste, carte) {
   const reglages = document.createElement('div');
   reglages.className = 'fx-reglages';
   if (carte.cle === 'eq') {
-    for (const [bande, nom] of [['graves', 'Graves'], ['mediums', 'Médiums'], ['aigus', 'Aigus']]) {
-      reglages.appendChild(curseur({
-        nom, valeur: e[bande], min: -12, max: 12, pas: 1, defaut: 0,
-        format: (v) => `${v > 0 ? '+' : ''}${v} dB`,
-        reglage: reglageDirect(`Égaliseur (${nom.toLowerCase()})`, (p, v) => {
-          const fx = p.pistes.find((pp) => pp.id === piste.id)?.effets.eq;
-          if (fx) { fx[bande] = v; fx.actif = true; }
-        }),
-      }));
-    }
+    // Égaliseur graphique : boutons de préréglage + courbe à tirer + curseurs (voir egaliseur.js)
+    el.classList.add('fx-carte-large');
+    reglages.appendChild(creerEgaliseur(piste));
   }
   if (carte.cle === 'distorsion') {
     reglages.appendChild(puces([

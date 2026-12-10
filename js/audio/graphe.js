@@ -20,6 +20,7 @@
    ===================================================================== */
 
 import { pisteAudible, priseActive, dureeTemps } from '../etat/projet.js';
+import { BANDES_EQ, gainBande, frequenceCoupeBas } from './bandes-eq.js';
 
 const LISSAGE = 0.02; // les réglages changent en 20 ms : évite les "clics" quand on tourne un bouton
 
@@ -112,8 +113,11 @@ const regler = reglerParam;
 export function creerChainePiste(ctx) {
   const n = {
     entree: ctx.createGain(),
+    coupeBas: ctx.createBiquadFilter(),
     graves: ctx.createBiquadFilter(),
+    corps: ctx.createBiquadFilter(),
     mediums: ctx.createBiquadFilter(),
+    presence: ctx.createBiquadFilter(),
     aigus: ctx.createBiquadFilter(),
     distSec: ctx.createGain(),
     distSaturation: ctx.createWaveShaper(),
@@ -130,9 +134,9 @@ export function creerChainePiste(ctx) {
     envoiEcho: ctx.createGain(),
     autoEcho: ctx.createGain(),
   };
-  n.graves.type = 'lowshelf'; n.graves.frequency.value = 200;
-  n.mediums.type = 'peaking'; n.mediums.frequency.value = 1500; n.mediums.Q.value = 0.8;
-  n.aigus.type = 'highshelf'; n.aigus.frequency.value = 6000;
+  // Égaliseur : les types, fréquences et Q viennent de bandes-eq.js (même définition que l'écran)
+  n.coupeBas.type = 'highpass'; n.coupeBas.frequency.value = 10; n.coupeBas.Q.value = 0.7071;
+  for (const b of BANDES_EQ) { n[b.cle].type = b.type; n[b.cle].frequency.value = b.f; n[b.cle].Q.value = b.q; }
   n.distSaturation.oversample = '4x';
   n.distPasseHaut.type = 'highpass';
   n.distPasseBas.type = 'lowpass';
@@ -141,7 +145,7 @@ export function creerChainePiste(ctx) {
   n.compresseur.knee.value = 6;
 
   // Câblage
-  n.entree.connect(n.graves).connect(n.mediums).connect(n.aigus);
+  n.entree.connect(n.coupeBas).connect(n.graves).connect(n.corps).connect(n.mediums).connect(n.presence).connect(n.aigus);
   n.aigus.connect(n.distSec).connect(n.compresseur);
   n.aigus.connect(n.distSaturation).connect(n.distPasseHaut).connect(n.distPasseBas).connect(n.distHumide).connect(n.compresseur);
   n.compresseur.connect(n.compensation).connect(n.pan).connect(n.volume).connect(n.autoVolume);
@@ -159,9 +163,8 @@ export function creerChainePiste(ctx) {
   function appliquer(piste, gainVolume, automations = {}, immediat = false) {
     const regler = (param, valeur) => reglerParam(param, valeur, ctx, immediat);
     const e = piste.effets;
-    regler(n.graves.gain, e.eq.actif ? e.eq.graves : 0);
-    regler(n.mediums.gain, e.eq.actif ? e.eq.mediums : 0);
-    regler(n.aigus.gain, e.eq.actif ? e.eq.aigus : 0);
+    for (const b of BANDES_EQ) regler(n[b.cle].gain, gainBande(e.eq, b.cle));
+    regler(n.coupeBas.frequency, frequenceCoupeBas(e.eq));
 
     // Distorsion : mélange "sec" (son normal) / "humide" (son saturé)
     const d = e.distorsion;
