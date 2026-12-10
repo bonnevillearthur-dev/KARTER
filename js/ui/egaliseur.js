@@ -60,13 +60,18 @@ export const PREREGLAGES_EQ_INSTRU = [
     eq: { coupeBas: 150, graves: -3, presence: -4, aigus: -10 } },
 ];
 
+// Le spectre en direct : niveaux (dB) affichés du bas au haut de la zone
+const SPECTRE_MIN = -95, SPECTRE_MAX = -15;
+
 /**
  * @param {object} eqActuel  les réglages affichés ({ actif, coupeBas, graves… })
  * @param {(projet: object) => object|null} acces  retrouve CES réglages dans le projet (pour les modifier)
  * @param {object[]} [prereglages]  les boutons de préréglage
+ * @param {{ spectre?: () => AnalyserNode|null, couleur?: string }} [options]
+ *   spectre : l'analyseur du son APRÈS cet égaliseur (voir audio/spectre.js), pour le voir bouger en direct
  * @returns {HTMLElement}
  */
-export function creerEgaliseur(eqActuel, acces, prereglages = PREREGLAGES_EQ) {
+export function creerEgaliseur(eqActuel, acces, prereglages = PREREGLAGES_EQ, { spectre = () => null, couleur = '#5EC4F0' } = {}) {
   const eq = { ...eqActuel }; // copie locale, mise à jour pendant qu'on glisse
   const racine = document.createElement('div');
   racine.className = 'egaliseur';
@@ -115,12 +120,63 @@ export function creerEgaliseur(eqActuel, acces, prereglages = PREREGLAGES_EQ) {
     ...BANDES_EQ.map((b) => ({ cle: b.cle, x: xDe(b.f), y: yDe(eq[b.cle] ?? 0), couleur: b.couleur })),
   ];
 
+  // La courbe de l'EQ ne change que quand on règle : on la garde en mémoire (le spectre, lui, est redessiné 60 fois par seconde)
+  let courbeMemo = { cle: '', freqs: null, db: null };
+  const courbe = (N) => {
+    const cle = JSON.stringify([eq, N]);
+    if (courbeMemo.cle !== cle) {
+      const freqs = new Float32Array(N);
+      for (let i = 0; i < N; i++) freqs[i] = F_MIN * Math.exp((i / (N - 1)) * logRange);
+      courbeMemo = { cle, freqs, db: courbeEq({ ...eq, actif: true }, freqs) };
+    }
+    return courbeMemo;
+  };
+
+  let donnees = null;
+  /** Le son en direct : un relief rempli derrière la courbe (graves à gauche, aigus à droite). */
+  function dessinerSpectre(c, analyseur) {
+    const n = analyseur.frequencyBinCount;
+    if (!donnees || donnees.length !== n) donnees = new Float32Array(n);
+    analyseur.getFloatFrequencyData(donnees);
+    const sr = analyseur.context.sampleRate;
+    const largeurCase = sr / analyseur.fftSize;
+    const bas = h - BAS, plage = bas - HAUT;
+    const yNiveau = (db) => bas - Math.max(0, Math.min(1, (db - SPECTRE_MIN) / (SPECTRE_MAX - SPECTRE_MIN))) * plage;
+    // Le niveau à une fréquence : entre deux cases (graves), on interpole ; sinon on prend le plus fort de la colonne
+    const niveau = (f0, f1) => {
+      const a = f0 / largeurCase, b = f1 / largeurCase;
+      if (Math.floor(b) <= Math.floor(a) + 1) {
+        const i = Math.min(n - 2, Math.floor(a)), t = a - i;
+        return donnees[i] * (1 - t) + donnees[i + 1] * t;
+      }
+      let max = -Infinity;
+      for (let i = Math.ceil(a); i <= Math.min(n - 1, Math.floor(b)); i++) if (donnees[i] > max) max = donnees[i];
+      return max;
+    };
+    const PAS = 2;
+    c.beginPath();
+    c.moveTo(GAUCHE, bas);
+    for (let x = GAUCHE; x <= w - DROITE; x += PAS) c.lineTo(x, yNiveau(niveau(fDe(x), fDe(x + PAS))));
+    c.lineTo(w - DROITE, bas);
+    c.closePath();
+    const degrade = c.createLinearGradient(0, HAUT, 0, bas);
+    degrade.addColorStop(0, `${couleur}88`);
+    degrade.addColorStop(1, `${couleur}10`);
+    c.fillStyle = degrade;
+    c.fill();
+    c.strokeStyle = `${couleur}cc`;
+    c.lineWidth = 1;
+    c.stroke();
+  }
+
   function dessiner() {
     if (!canvas.isConnected) return;
     const dpr = window.devicePixelRatio || 1;
     w = canvas.clientWidth; h = canvas.clientHeight;
     if (!w || !h) return;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
     const c = canvas.getContext('2d');
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
@@ -140,11 +196,20 @@ export function creerEgaliseur(eqActuel, acces, prereglages = PREREGLAGES_EQ) {
       c.fillText(nom, xDe(f) - 6, h - BAS + 12);
     }
 
+    // Le son en direct (s'il joue), derrière la courbe
+    const analyseur = spectre();
+    if (analyseur) {
+      dessinerSpectre(c, analyseur);
+      c.fillStyle = couleur;
+      c.fillText('● son en direct', w - DROITE - 78, HAUT + 10);
+    } else {
+      c.fillStyle = '#6E6884';
+      c.fillText('Lance la lecture pour voir le son', w - DROITE - 170, HAUT + 10);
+    }
+
     // La courbe (calculée avec les vrais filtres)
     const N = Math.max(60, Math.floor(w / 3));
-    const freqs = new Float32Array(N);
-    for (let i = 0; i < N; i++) freqs[i] = F_MIN * Math.exp((i / (N - 1)) * logRange);
-    const db = courbeEq({ ...eq, actif: true }, freqs);
+    const { freqs, db } = courbe(N);
     const chemin = () => {
       c.beginPath();
       for (let i = 0; i < N; i++) {
@@ -284,5 +349,22 @@ export function creerEgaliseur(eqActuel, acces, prereglages = PREREGLAGES_EQ) {
   // Le canvas n'a une taille qu'une fois affiché : on dessine alors, et à chaque changement de taille
   requestAnimationFrame(dessiner);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(dessiner).observe(zone);
+
+  // Animation du son en direct : on redessine à chaque image tant que quelque chose joue,
+  // une dernière fois quand ça s'arrête, et on s'arrête quand l'égaliseur quitte l'écran
+  let enDirect = false, dejaAffiche = false;
+  const creation = performance.now();
+  const animer = () => {
+    if (canvas.isConnected) {
+      dejaAffiche = true;
+      const maintenant = Boolean(spectre());
+      if (maintenant || maintenant !== enDirect) dessiner();
+      enDirect = maintenant;
+    } else if (dejaAffiche || performance.now() - creation > 2000) {
+      return; // l'égaliseur a quitté l'écran (ou n'y est jamais arrivé) : fin de l'animation
+    }
+    requestAnimationFrame(animer);
+  };
+  requestAnimationFrame(animer);
   return racine;
 }

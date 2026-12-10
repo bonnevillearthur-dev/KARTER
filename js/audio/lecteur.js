@@ -11,6 +11,7 @@
 import { obtenirContexte, obtenirSortie } from './moteur.js';
 import { construireGraphe } from './graphe.js';
 import { sonsDuProjet, projetEcoute } from './sons.js';
+import { publierAnalyseursLecture } from './spectre.js';
 import { etat, surChangement } from '../etat/etat.js';
 import { priseActive } from '../etat/projet.js';
 
@@ -61,7 +62,8 @@ export class Lecteur {
     const position = Math.max(0, t.positionDepart + (heure - t.heureDepart));
 
     const ancien = this.graphe;
-    this.graphe = construireGraphe(ctx, obtenirSortie(), projetEcoute(), sonsDuProjet({ ecoute: true }), { position, heure });
+    this.graphe = construireGraphe(ctx, obtenirSortie(), projetEcoute(), sonsDuProjet({ ecoute: true }), { position, heure, analyse: true });
+    publierAnalyseursLecture(this.graphe.analyseurs); // pour voir le son en direct dans l'égaliseur
     this.signature = this.calculerSignature();
     // L'ancien graphe s'arrête pile quand le nouveau démarre : aucun trou
     ancien?.arreter(heure);
@@ -70,5 +72,6 @@ export class Lecteur {
   arreter() {
     this.graphe?.arreter();
     this.graphe = null;
+    publierAnalyseursLecture(null);
   }
 }

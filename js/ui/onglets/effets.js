@@ -22,6 +22,7 @@ import { etat, modifier, pisteSelectionnee, basculerComparaison } from '../../et
 import { effetsParDefaut, eqInstruParDefaut } from '../../etat/projet.js';
 import { tousLesPrereglages, prereglageActuel, appliquerPrereglage, sauverPrereglagePerso } from '../../etat/prereglages.js';
 import { traitementEnAttente } from '../../audio/prises-traitees.js';
+import { analyseurPour } from '../../audio/spectre.js';
 import { TYPES_COMPRESSEUR, TYPES_REVERB, TYPES_ECHO } from '../../audio/graphe.js';
 import { lancerMagie } from '../../audio/magie.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
@@ -138,7 +139,8 @@ function carteEffet(piste, carte) {
   if (carte.cle === 'eq') {
     // Égaliseur graphique : boutons de préréglage + courbe à tirer + curseurs (voir egaliseur.js)
     el.classList.add('fx-carte-large');
-    reglages.appendChild(creerEgaliseur(piste.effets.eq, (p) => p.pistes.find((y) => y.id === piste.id)?.effets.eq ?? null));
+    reglages.appendChild(creerEgaliseur(piste.effets.eq, (p) => p.pistes.find((y) => y.id === piste.id)?.effets.eq ?? null,
+      undefined, { spectre: () => analyseurPour(piste.id), couleur: piste.couleur }));
   }
   const TYPES = { compresseur: TYPES_COMPRESSEUR, reverb: TYPES_REVERB, echo: TYPES_ECHO }[carte.cle];
   if (TYPES) {
@@ -298,7 +300,7 @@ function panneauInstru(instru) {
     if (!p.instru) return null;
     p.instru.eq ??= eqInstruParDefaut();
     return p.instru.eq;
-  }, PREREGLAGES_EQ_INSTRU));
+  }, PREREGLAGES_EQ_INSTRU, { spectre: () => analyseurPour('instru'), couleur: '#B8B2D0' }));
   carte.appendChild(reglages);
   zone.appendChild(carte);
   return zone;

@@ -23,6 +23,7 @@
 
 import { pisteAudible, priseActive, dureeTemps } from '../etat/projet.js';
 import { BANDES_EQ, gainBande, frequenceCoupeBas } from './bandes-eq.js';
+import { creerAnalyseur } from './spectre.js';
 
 const LISSAGE = 0.02; // les réglages changent en 20 ms : évite les "clics" quand on tourne un bouton
 
@@ -324,10 +325,12 @@ export function creerBusEffets(ctx, sortie) {
  * @param {object} projet
  * @param {{ instru: AudioBuffer|null, clip: Function, ducking: Float32Array|null }} sons
  * @param {{ position: number, heure: number, fin?: number, pistesSeules?: Set|null,
- *           avecInstru?: boolean, sansMaster?: boolean }} options
+ *           avecInstru?: boolean, sansMaster?: boolean, analyse?: boolean }} options
+ *   analyse : ajoute un analyseur de spectre après chaque égaliseur (pour l'écran, en lecture seulement)
  */
 export function construireGraphe(ctx, destination, projet, sons, options) {
-  const { position, heure, fin = Infinity, pistesSeules = null, avecInstru = true, sansMaster = false } = options;
+  const { position, heure, fin = Infinity, pistesSeules = null, avecInstru = true, sansMaster = false, analyse = false } = options;
+  const analyseurs = new Map(); // 'instru' ou id de piste → AnalyserNode
   const sources = [];
 
   /* ---------- Master ---------- */
@@ -385,6 +388,7 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
   }
   const instruVolume = ctx.createGain();
   dernierFiltre.connect(instruVolume);
+  if (analyse) { analyseurs.set('instru', creerAnalyseur(ctx)); dernierFiltre.connect(analyseurs.get('instru')); }
   const instruSomme = ctx.createGain();
   const instruDucking = ctx.createGain();
   const creuxBande = ctx.createBiquadFilter();
@@ -420,6 +424,7 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     chaine.sortie.connect(piste.groupe ? groupes[piste.groupe] : m.entree);
     chaine.brancherBus(bus);
     chaines.set(piste.id, chaine);
+    if (analyse) { const a = creerAnalyseur(ctx); chaine.noeuds.aigus.connect(a); analyseurs.set(piste.id, a); }
 
     const prise = priseActive(piste);
     for (const clip of prise?.clips ?? []) {
@@ -524,6 +529,7 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
 
   return {
     sources,
+    analyseurs,
     mettreAJour,
     /** Arrête tous les sons (à une heure donnée, ou tout de suite). */
     arreter(quand = ctx.currentTime) {

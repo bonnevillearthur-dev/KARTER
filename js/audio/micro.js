@@ -13,6 +13,7 @@
 
 import { obtenirContexte, obtenirSortie } from './moteur.js';
 import { creerChainePiste, creerBusEffets } from './graphe.js';
+import { creerAnalyseur, publierAnalyseurRetour } from './spectre.js';
 import { etat, surChangement, pisteParId } from '../etat/etat.js';
 
 const CLE_REGLAGES = 'karter-reglages-micro';
@@ -217,7 +218,9 @@ function creerMonitor(ctx) {
   const viaAutotune = ctx.createGain();
   gainEntree.connect(direct).connect(chaine.entree);
   if (autotune) gainEntree.connect(autotune).connect(viaAutotune).connect(chaine.entree);
-  monitor = { chaine, sortie, bus, autotune, direct, viaAutotune };
+  const analyseur = creerAnalyseur(ctx); // pour voir sa voix en direct dans l'égaliseur
+  chaine.noeuds.aigus.connect(analyseur);
+  monitor = { chaine, sortie, bus, autotune, direct, viaAutotune, analyseur };
 }
 
 /**
@@ -252,6 +255,7 @@ export function reglerRetour(actif, piste) {
     });
   }
   monitor.sortie.gain.setTargetAtTime(actif ? 1 : 0, ctx.currentTime, 0.03);
+  publierAnalyseurRetour(actif ? retour.pisteId : null, actif ? monitor.analyseur : null);
 }
 
 // Si tu changes un effet pendant que tu t'écoutes dans le casque, le retour suit tout de suite
