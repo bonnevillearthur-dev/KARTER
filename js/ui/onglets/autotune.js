@@ -5,6 +5,8 @@
    - « Voix d'artiste » : combos autotune + vocodeur + effets en un clic.
    - Vitesse : lente = naturel, rapide = effet robot.
    - Intensité : 100 % = pile sur la note.
+   - Flex : laisse passer le presque juste et les glissés ; corrige
+     seulement les notes tenues vraiment fausses.
    - "En direct" : tu t'entends autotuné dans le casque pendant que tu
      enregistres (la prise, elle, reste brute : rien n'est perdu).
    - "Après coup" : la correction est appliquée aux prises déjà
@@ -21,11 +23,11 @@ import { traitementEnAttente } from '../../audio/prises-traitees.js';
 import { boutonRond, interrupteur, puces, reglageDirect } from '../controles.js';
 
 const PREREGLAGES_AT = [
-  { valeur: 'naturel', texte: 'Naturel', vitesse: 20, intensite: 80, aide: 'Corrige discrètement : on garde le vibrato et les glissés.' },
-  { valeur: 'pop', texte: 'Pop', vitesse: 55, intensite: 100, aide: 'Voix bien juste, encore humaine.' },
+  { valeur: 'naturel', texte: 'Naturel', vitesse: 20, intensite: 80, flex: 50, aide: 'Corrige discrètement : on garde le vibrato et les glissés.' },
+  { valeur: 'pop', texte: 'Pop', vitesse: 55, intensite: 100, flex: 25, aide: 'Voix bien juste, encore humaine.' },
   // « Trap » : un tout petit glissé (~5 ms) entre les notes, c'est le son des rappeurs chantants
-  { valeur: 'trap', texte: 'Trap', vitesse: 90, intensite: 100, aide: 'Voix collée aux notes avec un micro-glissé : le son rap / trap.' },
-  { valeur: 'robot', texte: 'Robot', vitesse: 100, intensite: 100, aide: 'L\'effet autotune "à fond" : la voix saute de note en note.' },
+  { valeur: 'trap', texte: 'Trap', vitesse: 90, intensite: 100, flex: 0, aide: 'Voix collée aux notes avec un micro-glissé : le son rap / trap.' },
+  { valeur: 'robot', texte: 'Robot', vitesse: 100, intensite: 100, flex: 0, aide: 'L\'effet autotune "à fond" : la voix saute de note en note.' },
 ];
 
 /**
@@ -121,14 +123,14 @@ export const ongletAutotune = {
     changerTon.dataset.aide = 'La tonalité se règle en haut de l\'écran. Si la voix part sur de mauvaises notes, c\'est souvent elle.';
     changerTon.addEventListener('click', () => document.getElementById('choix-tonalite').focus());
     c1.appendChild(changerTon);
-    const actuel = PREREGLAGES_AT.find((x) => x.vitesse === at.vitesse && x.intensite === at.intensite)?.valeur;
+    const actuel = PREREGLAGES_AT.find((x) => x.vitesse === at.vitesse && x.intensite === at.intensite && x.flex === (at.flex ?? 0))?.valeur;
     c1.appendChild(puces(PREREGLAGES_AT, at.actif ? actuel : null, (valeur) => {
       const pr = PREREGLAGES_AT.find((x) => x.valeur === valeur);
-      changer(piste, `Autotune « ${pr.texte} »`, (a) => { a.actif = true; a.vitesse = pr.vitesse; a.intensite = pr.intensite; });
+      changer(piste, `Autotune « ${pr.texte} »`, (a) => { a.actif = true; a.vitesse = pr.vitesse; a.intensite = pr.intensite; a.flex = pr.flex; });
     }));
     grille.appendChild(c1);
 
-    // 2. Les deux boutons ronds
+    // 2. Les trois boutons ronds
     const c2 = carte('Réglages');
     c2.classList.toggle('inactif', !at.actif);
     const boutons = document.createElement('div');
@@ -147,11 +149,15 @@ export const ongletAutotune = {
       const a = projet.pistes.find((pp) => pp.id === piste.id)?.autotune;
       if (a) { a[champ] = v; a.actif = true; }
     });
+    const blocFlex = bloc(boutonRond({ valeur: at.flex ?? 0, defaut: 0, couleur: '#A78BFA', libelle: 'Flex de l\'autotune', reglage: reglage('Flex de l\'autotune', 'flex') }),
+      'Flex', 'tout corriger ← → laisser vivre');
+    blocFlex.dataset.aide = 'Plus il est haut, plus l\'autotune laisse passer ce qui est déjà presque juste et les glissés entre les notes : il ne corrige que les notes tenues vraiment fausses.';
     boutons.append(
       bloc(boutonRond({ valeur: at.vitesse, defaut: 50, couleur: '#A78BFA', libelle: 'Vitesse de l\'autotune', reglage: reglage('Vitesse de l\'autotune', 'vitesse') }),
         'Vitesse', 'naturel ← → robot'),
       bloc(boutonRond({ valeur: at.intensite, defaut: 100, couleur: '#A78BFA', libelle: 'Intensité de l\'autotune', format: (v) => `${Math.round(v)}%`, reglage: reglage('Intensité de l\'autotune', 'intensite') }),
         'Intensité', 'force de la correction'),
+      blocFlex,
     );
     c2.appendChild(boutons);
     grille.appendChild(c2);
@@ -180,7 +186,7 @@ export const ongletAutotune = {
       modifier(`Voix « ${v.texte} »`, (proj) => {
         const x = proj.pistes.find((pp) => pp.id === piste.id);
         if (!x) return;
-        Object.assign(x.autotune, v.at, { actif: true });
+        Object.assign(x.autotune, { flex: 0 }, v.at, { actif: true });
         for (const [cle, reglages] of Object.entries(v.effets)) Object.assign(x.effets[cle], reglages);
       });
     }));

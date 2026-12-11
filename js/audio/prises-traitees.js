@@ -42,7 +42,7 @@ export function reglagesTraitement(piste, bufferId, projet = etat.projet) {
     bruit: e.bruit.actif ? e.bruit.valeur : 0,
     gate: e.gate.actif ? e.gate.valeur : 0,
     deesser: e.deesser.actif ? e.deesser.valeur : 0,
-    autotune: at.actif ? { vitesse: at.vitesse, intensite: at.intensite, ...tonalite } : null,
+    autotune: at.actif ? { vitesse: at.vitesse, intensite: at.intensite, flex: at.flex ?? 0, ...tonalite } : null,
     notes: notesModifiees,
     pitch: e.pitch.actif && e.pitch.demiTons !== 0 ? e.pitch.demiTons : 0,
     doublage: e.doublage.actif ? e.doublage.valeur : 0,

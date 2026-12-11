@@ -72,6 +72,7 @@ export function autotuneParDefaut() {
     actif: false,
     vitesse: 50,       // 0 = correction douce et naturelle, 100 = effet robot
     intensite: 100,    // force de la correction (en %)
+    flex: 0,           // 0 = tout est corrigé ; plus haut = on laisse passer le presque juste et les glissés
     direct: true,      // entendre l'autotune dans le casque pendant l'enregistrement
   };
 }

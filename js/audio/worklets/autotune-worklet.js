@@ -10,7 +10,8 @@
       hauteur sur les 43 derniers ms (méthode YIN simplifiée, sur une
       version ralentie à ~12 kHz).
    2. CORRECTION : la note la plus proche dans la gamme, atteinte plus
-      ou moins vite (réglage "vitesse").
+      ou moins vite (réglage "vitesse"). Avec "flex", on laisse passer ce
+      qui est déjà presque juste et les glissés (voir dsp/autotune.js).
    3. DÉCALAGE : un "décaleur à deux têtes de lecture". On relit le son
       dans une mémoire tampon un peu plus vite (note plus aiguë) ou plus
       lentement (plus grave). Quand une tête arrive au bout, l'autre
@@ -132,10 +133,31 @@ class VocodeurDirect {
   }
 }
 
+const lisse = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** FLEX : copie de la classe Flex de dsp/autotune.js (un worklet vit à part). */
+class Flex {
+  constructor() { this.reinitialiser(); }
+  reinitialiser() { this.centre = null; this.mouvement = 0; }
+  poids(flex, midi, dt, versNote) {
+    const f = Math.max(0, Math.min(1, (flex ?? 0) / 100));
+    if (f <= 0) return 1;
+    if (this.centre === null) this.centre = midi;
+    const avant = this.centre;
+    this.centre += (midi - this.centre) * (1 - Math.exp(-dt / 0.08));
+    const vitesse = Math.abs(this.centre - avant) / dt;
+    this.mouvement += (vitesse - this.mouvement) * (1 - Math.exp(-dt / 0.05));
+    const seuil = 0.45 * f;
+    const tolerance = lisse(seuil * 0.4, seuil, Math.abs(versNote(this.centre) - this.centre));
+    const tenue = 1 - f * lisse(3, 12, this.mouvement);
+    return tolerance * tenue;
+  }
+}
+
 class Autotune extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.reglages = { racine: 0, mode: 'mineur', vitesse: 50, intensite: 100, actif: false, vocodeur: null, demiTons: 0 };
+    this.reglages = { racine: 0, mode: 'mineur', vitesse: 50, intensite: 100, flex: 0, actif: false, vocodeur: null, demiTons: 0 };
     this.vocodeur = new VocodeurDirect();
     this.noteDetectee = 0;
     this.port.onmessage = (e) => Object.assign(this.reglages, e.data);
@@ -152,6 +174,7 @@ class Autotune extends AudioWorkletProcessor {
     this.d = new Float32Array(this.tauMax + 1);
     // Correction
     this.correction = 0;  // en demi-tons
+    this.flex = new Flex();
     this.ratio = 1;
     // Décaleur : longueur de la fenêtre de relecture (~35 ms)
     this.L = Math.round(sampleRate * 0.035);
@@ -218,13 +241,15 @@ class Autotune extends AudioWorkletProcessor {
         if (vocodeur) this.vocodeur.suivreNote(this.noteDetectee, r.vocodeur, r.racine, r.mode, r.demiTons || 0);
         if (f > 0 && r.actif) {
           const midi = 69 + 12 * Math.log2(f / 440);
-          const voulue = aimanter(midi, r.racine, r.mode) - midi;
+          const versNote = (m) => aimanter(m, r.racine, r.mode);
+          const voulue = (versNote(midi) - midi) * this.flex.poids(r.flex, midi, 256 / sampleRate, versNote);
           // Vitesse : 100 = saut immédiat, 0 = rejoint la note en ~250 ms
           const tau = 0.2 * Math.pow(1 - r.vitesse / 100, 3); // même courbe que dsp/autotune.js
           const alpha = tau > 0 ? 1 - Math.exp(-(256 / sampleRate) / tau) : 1;
           this.correction += (voulue - this.correction) * alpha;
         } else {
           this.correction *= 0.9; // pas de note : on relâche doucement
+          this.flex.reinitialiser();
         }
         this.ratio = Math.pow(2, (this.correction * r.intensite / 100) / 12);
       }

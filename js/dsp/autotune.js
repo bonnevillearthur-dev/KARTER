@@ -11,6 +11,10 @@
        Lente = naturel (le vibrato et les glissés restent).
        Rapide (100) = la voix saute d'une note à l'autre : effet "robot".
      - Intensité : 100 % = pile sur la note, 50 % = à mi-chemin.
+     - Flex : laisse passer ce qui est déjà presque juste et les passages
+       d'une note à l'autre (glissés, attaques). La correction ne
+       s'enclenche que quand la voix TIENT une note vraiment fausse.
+       0 = autotune classique, tout est corrigé.
 
    NOTES MODIFIÉES À LA MAIN (éditeur de notes)
    Elles sont prioritaires sur l'autotune : on déplace la note entière
@@ -22,11 +26,46 @@
 import { hzVersMidi, aimanterGamme, decalerDegres } from './gammes.js';
 import { decalerHauteur } from './psola.js';
 
+const lisse = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * FLEX : à chaque instant, un "poids" de 0 (on laisse la voix telle quelle)
+ * à 1 (correction complète). Deux idées :
+ *   - Tolérance : on regarde le CENTRE de la note (hauteur lissée sur ~80 ms,
+ *     donc sans le vibrato). S'il est à moins de quelques centièmes de
+ *     demi-ton de la bonne note, on n'y touche pas (jusqu'à 45 centièmes à 100).
+ *   - Mouvement : si ce centre bouge vite (glissé, passage à une autre note),
+ *     on relâche la correction ; elle revient quand la note est tenue.
+ * Même calcul dans worklets/autotune-worklet.js (le direct).
+ */
+export class Flex {
+  constructor(flex) {
+    this.f = Math.max(0, Math.min(1, (flex ?? 0) / 100));
+    this.reinitialiser();
+  }
+
+  reinitialiser() { this.centre = null; this.mouvement = 0; }
+
+  /** @param {number} midi hauteur chantée ; @param {number} dt secondes depuis la mesure précédente ; @param {(m:number)=>number} versNote */
+  poids(midi, dt, versNote) {
+    if (this.f <= 0) return 1;
+    if (this.centre === null) this.centre = midi;
+    const avant = this.centre;
+    this.centre += (midi - this.centre) * (1 - Math.exp(-dt / 0.08));
+    const vitesse = Math.abs(this.centre - avant) / dt; // demi-tons par seconde
+    this.mouvement += (vitesse - this.mouvement) * (1 - Math.exp(-dt / 0.05));
+    const seuil = 0.45 * this.f;
+    const tolerance = lisse(seuil * 0.4, seuil, Math.abs(versNote(this.centre) - this.centre));
+    const tenue = 1 - this.f * lisse(3, 12, this.mouvement);
+    return tolerance * tenue;
+  }
+}
+
 /**
  * Hauteur (MIDI) que la voix doit avoir à chaque mesure, après autotune et notes.
  * @param {Float32Array} f0
  * @param {number} pas
- * @param {object|null} autotune  { vitesse, intensite, racine, mode }
+ * @param {object|null} autotune  { vitesse, intensite, flex, racine, mode }
  * @param {object[]|null} notes   les notes de l'éditeur (seules les "modifiee" comptent)
  * @returns {Float32Array}  hauteur voulue en MIDI (0 = pas de note)
  */
@@ -39,11 +78,13 @@ export function hauteurVoulue(f0, pas, autotune, notes) {
   const alpha = tau > 0 ? 1 - Math.exp(-pas / tau) : 1;
   const force = autotune ? autotune.intensite / 100 : 0;
   const modifiees = (notes ?? []).filter((n) => n.modifiee);
+  const flex = new Flex(autotune?.flex);
+  const versNote = (m) => aimanterGamme(m, autotune.racine, autotune.mode);
   let correction = 0;
   let indexNote = 0;
 
   for (let i = 0; i < f0.length; i++) {
-    if (f0[i] <= 0) { correction = 0; continue; } // nouvelle phrase : on repart de zéro
+    if (f0[i] <= 0) { correction = 0; flex.reinitialiser(); continue; } // nouvelle phrase : on repart de zéro
     const midi = hzVersMidi(f0[i]);
     const t = i * pas;
 
@@ -60,8 +101,8 @@ export function hauteurVoulue(f0, pas, autotune, notes) {
 
     // 2. Sinon, autotune automatique (s'il est allumé)
     if (autotune) {
-      const cible = aimanterGamme(midi, autotune.racine, autotune.mode);
-      correction += (cible - midi - correction) * alpha;
+      const voulue = (versNote(midi) - midi) * flex.poids(midi, pas, versNote);
+      correction += (voulue - correction) * alpha;
       sortie[i] = midi + correction * force;
     } else {
       sortie[i] = midi;

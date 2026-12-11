@@ -257,6 +257,7 @@ export function reglagesMagie(r) {
     autotune.actif = true;
     autotune.vitesse = 35;    // correction douce, naturelle
     autotune.intensite = 80;
+    autotune.flex = 40;       // laisse vivre les glissés et le presque juste
     explications.push('chant détecté : autotune doux, compresseur doux, réverb « plaque » et écho');
   } else {
     effets.reverb = { ...effets.reverb, actif: true, valeur: 12, type: 'piece' };
