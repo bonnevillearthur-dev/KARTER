@@ -305,7 +305,8 @@ function majMicro() {
   let classe = '';
   if (picMaintenu >= 0.98) { texte = 'Trop fort : ça sature !'; classe = 'alerte'; }
   else if (picMaintenu >= 0.75) { texte = 'Micro : un peu fort'; classe = 'attention'; }
-  else if (picMaintenu >= 0.04) { texte = 'Niveau du micro : parfait'; classe = 'ok'; }
+  else if (picMaintenu >= 0.12) { texte = 'Niveau du micro : parfait'; classe = 'ok'; }
+  else if (picMaintenu >= 0.02) { texte = 'Micro : un peu faible'; classe = 'attention'; }
   if (message.textContent !== texte) { message.textContent = texte; message.className = `vumetre-message ${classe}`; }
 }
 

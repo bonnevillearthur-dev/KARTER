@@ -35,7 +35,9 @@ export function sauverReglagesMicro() {
 let flux = null;          // le flux du micro (MediaStream)
 let source = null;
 let diviseurEntree = null; // sépare les voies gauche / droite de l'entrée pour les additionner
+let sommeEntree = null;    // les voies additionnées, AVANT le gain d'entrée (le son tel que la carte son l'envoie)
 let gainEntree = null;
+let analyseurBrut = null;  // mesure le niveau AVANT le gain : c'est là qu'on voit si la carte son sature
 let analyseur = null;
 let enregistreur = null;  // le nœud AudioWorklet
 let monitor = null;       // la chaîne du retour casque
@@ -93,17 +95,24 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
   // ("discrete" : un micro mono reste mono, son niveau ne double pas.)
   diviseurEntree = ctx.createChannelSplitter(2);
   diviseurEntree.channelInterpretation = 'discrete';
+  sommeEntree = ctx.createGain();
+  sommeEntree.channelCount = 1;
+  sommeEntree.channelCountMode = 'explicit';
   gainEntree = ctx.createGain();
   gainEntree.channelCount = 1;
   gainEntree.channelCountMode = 'explicit';
   gainEntree.gain.value = reglagesMicro.gain;
+  analyseurBrut = ctx.createAnalyser();
+  analyseurBrut.fftSize = 2048;
   analyseur = ctx.createAnalyser();
   analyseur.fftSize = 2048;
   enregistreur = new AudioWorkletNode(ctx, 'karter-enregistreur', { numberOfInputs: 1, numberOfOutputs: 0 });
 
   source.connect(diviseurEntree);
-  diviseurEntree.connect(gainEntree, 0); // voie gauche  ┐ additionnées
-  diviseurEntree.connect(gainEntree, 1); // voie droite  ┘ en une seule voie
+  diviseurEntree.connect(sommeEntree, 0); // voie gauche  ┐ additionnées
+  diviseurEntree.connect(sommeEntree, 1); // voie droite  ┘ en une seule voie
+  sommeEntree.connect(analyseurBrut);
+  sommeEntree.connect(gainEntree);
   gainEntree.connect(analyseur);
   gainEntree.connect(enregistreur);
   enregistreur.port.onmessage = (e) => recevoirCapture(e.data);
@@ -120,9 +129,9 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
 
 export function fermerMicro() {
   flux?.getTracks().forEach((t) => t.stop());
-  try { source?.disconnect(); diviseurEntree?.disconnect(); gainEntree?.disconnect(); } catch { /* rien */ }
+  try { source?.disconnect(); diviseurEntree?.disconnect(); sommeEntree?.disconnect(); gainEntree?.disconnect(); } catch { /* rien */ }
   if (monitor) { monitor.sortie.disconnect(); monitor = null; }
-  flux = source = diviseurEntree = gainEntree = analyseur = enregistreur = null;
+  flux = source = diviseurEntree = sommeEntree = gainEntree = analyseurBrut = analyseur = enregistreur = null;
 }
 
 /** La liste des micros branchés (les noms n'apparaissent qu'après l'autorisation). */
@@ -139,9 +148,21 @@ export function reglerGain(gain) {
 
 /** Niveau actuel (pic) entre 0 et 1, APRÈS le gain d'entrée. */
 export function niveauMicro() {
-  if (!analyseur) return 0;
-  const echantillons = new Float32Array(analyseur.fftSize);
-  analyseur.getFloatTimeDomainData(echantillons);
+  return picAnalyseur(analyseur);
+}
+
+/**
+ * Niveau actuel (pic) entre 0 et 1, AVANT le gain d'entrée : ce que la carte son envoie vraiment.
+ * C'est lui qu'il faut regarder pour régler le gain et pour savoir si le micro sature à la source.
+ */
+export function niveauBrutMicro() {
+  return picAnalyseur(analyseurBrut);
+}
+
+function picAnalyseur(noeud) {
+  if (!noeud) return 0;
+  const echantillons = new Float32Array(noeud.fftSize);
+  noeud.getFloatTimeDomainData(echantillons);
   let pic = 0;
   for (const v of echantillons) pic = Math.max(pic, Math.abs(v));
   return Math.min(1, pic);
@@ -161,7 +182,11 @@ export function latenceTotale() {
 /* ---------------------------- Capture ---------------------------- */
 
 export function demarrerCapture() {
-  capture = { morceaux: [], tempsDebut: null, pic: 0, saturations: 0, fin: null };
+  // Seuil de saturation. Le son capté est déjà multiplié par le gain d'entrée :
+  //  - gain < 1 : une carte son qui sature plafonne à "gain" (ex. 0,5), pas à 1 → on abaisse le seuil ;
+  //  - gain ≥ 1 : c'est le son amplifié qui ne doit pas toucher le maximum.
+  const seuilSaturation = 0.99 * Math.min(1, reglagesMicro.gain);
+  capture = { morceaux: [], tempsDebut: null, pic: 0, saturations: 0, seuilSaturation, fin: null };
   enregistreur.port.postMessage('demarrer');
 }
 
@@ -187,7 +212,7 @@ function recevoirCapture(message) {
   if (message.type === 'donnees') {
     capture.morceaux.push(message.donnees);
     // On compte les moments où le son sature (touche le maximum)
-    for (const v of message.donnees) if (Math.abs(v) >= 0.99) { capture.saturations++; break; }
+    for (const v of message.donnees) if (Math.abs(v) >= capture.seuilSaturation) { capture.saturations++; break; }
   }
   if (message.type === 'fini') capture.fin?.();
 }
@@ -249,6 +274,7 @@ export function reglerRetour(actif, piste) {
       mode: etat.projet.tonalite.mode,
       vitesse: piste.autotune.vitesse,
       intensite: piste.autotune.intensite,
+      flex: piste.autotune.flex ?? 0,
       actif: autotuneDirect,
       vocodeur: vocodeurDirect ? { actif: true, valeur: voc.valeur, style: voc.style } : null,
       demiTons: piste.effets.pitch.actif ? piste.effets.pitch.demiTons : 0,

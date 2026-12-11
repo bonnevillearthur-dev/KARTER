@@ -162,6 +162,7 @@ export function ouvrirTestMicro() {
     const curseur = ligne.querySelector('input');
     curseur.addEventListener('input', () => {
       micro.reglagesMicro.latenceManuelleMs = Number(curseur.value);
+      micro.sauverReglagesMicro(); // gardé même si on ferme avec Échap
       ligne.querySelector('output').textContent = `${curseur.value} ms`;
     });
     const aide = document.createElement('p');
@@ -214,20 +215,20 @@ export function ouvrirTestMicro() {
 
   /** Mesure le niveau pendant 5 s et règle le gain d'entrée. */
   async function mesurerNiveau(info) {
-    const gainActuel = micro.reglagesMicro.gain;
     let pic = 0;
     const debut = performance.now();
     await new Promise((resoudre) => {
       const mesurer = () => {
         const reste = 5 - (performance.now() - debut) / 1000;
         info.textContent = `Vas-y… ${Math.ceil(Math.max(0, reste))} s`;
-        pic = Math.max(pic, micro.niveauMicro() / gainActuel); // niveau "brut", avant le gain
-        if (reste > 0) setTimeout(mesurer, 50); else resoudre();
+        pic = Math.max(pic, micro.niveauBrutMicro()); // niveau mesuré AVANT le gain : le résultat ne dépend pas du réglage actuel
+        // Toutes les 30 ms : l'analyseur voit les 43 dernières ms, on ne rate donc aucun pic
+        if (reste > 0) setTimeout(mesurer, 30); else resoudre();
       };
       mesurer();
     });
     if (pic < 0.003) return 'Je n\'ai rien entendu. Vérifie que le bon micro est choisi (étape précédente) et qu\'il n\'est pas coupé.';
-    if (pic >= 0.99 && gainActuel <= 1) {
+    if (pic >= 0.99) {
       micro.reglerGain(0.5);
       return 'Ton micro sature déjà avant KARTER. J\'ai baissé le niveau, mais baisse aussi le volume du micro dans les réglages son de Windows.';
     }
