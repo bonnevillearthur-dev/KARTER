@@ -19,12 +19,14 @@
 
 import { creerEgaliseur, PREREGLAGES_EQ_INSTRU } from '../egaliseur.js';
 import { etat, modifier, pisteSelectionnee, basculerComparaison } from '../../etat/etat.js';
-import { effetsParDefaut, eqInstruParDefaut } from '../../etat/projet.js';
+import { effetsParDefaut, eqInstruParDefaut, priseActive } from '../../etat/projet.js';
 import { tousLesPrereglages, prereglageActuel, appliquerPrereglage, sauverPrereglagePerso } from '../../etat/prereglages.js';
 import { traitementEnAttente } from '../../audio/prises-traitees.js';
 import { analyseurPour } from '../../audio/spectre.js';
 import { TYPES_COMPRESSEUR, TYPES_REVERB, TYPES_ECHO } from '../../audio/graphe.js';
 import { lancerMagie } from '../../audio/magie.js';
+import { reglagesMicro } from '../../audio/micro.js';
+import { mesurerBruitEtVoix, reglerNettoyage } from '../../dsp/nettoyage.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { demanderTexte } from '../dialogue.js';
 import { afficherMessage } from '../messages.js';
@@ -245,6 +247,118 @@ function barrePrereglages(piste) {
   return zone;
 }
 
+/* ---------------- Régler le nettoyage d'après la prise ---------------- */
+
+/*
+   Le seuil de la porte anti-bruit est un niveau fixe (en dB) : trop bas,
+   le souffle passe ; trop haut, les fins de mots sont coupées. Le bon
+   réglage dépend de TA pièce et de TON micro. Ce bouton écoute la prise
+   brute, mesure le bruit de fond (les passages sans voix) et ta voix la
+   plus douce, et place le seuil entre les deux (voir dsp/nettoyage.js).
+*/
+
+const arrondi = (db) => Math.round(db);
+
+/**
+ * Pas encore de prise ? Une estimation d'après le dernier test du micro.
+ * Le test a mesuré la voix au plus fort (pic) et l'écart avec le bruit de
+ * la pièce, AVANT le gain : on ajoute le gain actuel pour retrouver les
+ * niveaux tels qu'ils seront enregistrés. La voix "moyenne" est environ
+ * 10 dB sous son pic, et les passages doux encore 18 dB en dessous.
+ */
+function mesureDepuisTestMicro() {
+  const b = reglagesMicro.bilan;
+  if (!b || !Number.isFinite(b.picDb) || !Number.isFinite(b.ecartDb) || b.satureSource) return null;
+  const picEnregistreDb = b.picDb + 20 * Math.log10(reglagesMicro.gain || 1);
+  const bruitDb = picEnregistreDb - b.ecartDb;
+  const voixForteDb = picEnregistreDb - 10;
+  return { bruitDb, voixDouceDb: voixForteDb - 18, voixForteDb, ecartDb: voixForteDb - bruitDb, silenceOk: true };
+}
+
+/** Explique un niveau de bruit en mots simples (d'après l'écart entre la voix et le bruit). */
+function motBruit(ecartDb) {
+  if (ecartDb >= 42) return 'faible';
+  if (ecartDb >= 30) return 'moyen';
+  return 'fort';
+}
+
+/** Analyse la prise active, règle la porte et l'anti-souffle (une seule étape dans Annuler). */
+function reglerNettoyageAuto(piste) {
+  const prise = priseActive(piste);
+  let mesure;
+  let source; // d'où vient la mesure, pour le message
+  if (!prise) {
+    mesure = mesureDepuisTestMicro();
+    if (!mesure) {
+      afficherMessage('Cette piste n\'a pas encore de prise. Enregistre-toi (en laissant 1 ou 2 secondes de silence avant de chanter), puis reclique. Rien n\'a été changé.', 'info', 7000);
+      return;
+    }
+    source = 'test du micro';
+  } else {
+    const brut = etat.buffers.get(prise.bufferId);
+    if (!brut) {
+      afficherMessage('Le son de cette prise n\'est pas encore chargé. Réessaie dans un instant.', 'erreur', 5000);
+      return;
+    }
+    mesure = mesurerBruitEtVoix(brut.getChannelData(0), brut.sampleRate);
+    source = 'prise';
+    if (mesure.voixDouceDb === null) {
+      afficherMessage(mesure.bruitDb === null
+        ? 'Cette prise est muette ou trop courte (moins d\'une demi-seconde) : rien à mesurer. Rien n\'a été changé.'
+        : 'Je n\'entends pas de voix dans cette prise, seulement du bruit. Rien n\'a été changé.', 'erreur', 7000);
+      return;
+    }
+    if (!mesure.silenceOk) {
+      afficherMessage(mesure.partMuette >= 0.1
+        ? 'Tes silences sont déjà parfaitement muets (ta carte son ou le navigateur coupe déjà le bruit) : rien à régler. Rien n\'a été changé.'
+        : 'Je ne trouve pas de vrai passage sans voix dans cette prise (ou le bruit est presque aussi fort que ta voix) : impossible de mesurer le bruit. Laisse 1 ou 2 secondes de silence avant de chanter, puis reclique. Rien n\'a été changé.',
+      'erreur', 9000);
+      return;
+    }
+  }
+
+  const { gate, bruit } = reglerNettoyage(mesure);
+  modifier('Nettoyage réglé d\'après la prise', (p) => {
+    const fx = p.pistes.find((pp) => pp.id === piste.id)?.effets;
+    if (!fx) return;
+    // Éteint = on garde l'ancienne valeur du bouton, on coupe seulement l'effet
+    fx.gate.actif = gate.actif;
+    if (gate.actif) fx.gate.valeur = gate.valeur;
+    fx.bruit.actif = bruit.actif;
+    if (bruit.actif) fx.bruit.valeur = bruit.valeur;
+  });
+
+  // Le message : ce qu'on a mesuré, puis ce qu'on a réglé
+  const mesureTexte = `Bruit de fond ${motBruit(mesure.ecartDb)} (${arrondi(mesure.bruitDb)} dB, ta voix monte ${arrondi(mesure.ecartDb)} dB plus haut)`;
+  const porteTexte = gate.actif
+    ? `porte réglée à ${gate.valeur}`
+    : 'porte éteinte (ta voix douce est trop proche du bruit : elle couperait tes mots)';
+  const souffleTexte = !bruit.actif ? 'anti-souffle inutile, éteint'
+    : `anti-souffle ${bruit.valeur <= 25 ? 'léger' : bruit.valeur <= 40 ? 'moyen' : 'fort'} (${bruit.valeur})`;
+  const debut = source === 'test du micro' ? 'Pas encore de prise : réglage de départ d\'après ton test du micro. ' : '';
+  const fin = source === 'test du micro' ? ' Reclique après ta première prise pour affiner.' : '';
+  afficherMessage(`${debut}${mesureTexte} : ${porteTexte}, ${souffleTexte}. (Ctrl + Z pour annuler)${fin}`, 'succes', 10000);
+}
+
+/** La ligne avec le bouton, juste sous le titre « Nettoyer la voix ». */
+function ligneReglageAuto(piste) {
+  const ligne = document.createElement('div');
+  ligne.style.gridColumn = '1 / -1'; // toute la largeur de la grille, comme les titres de section
+  const bouton = document.createElement('button');
+  bouton.className = 'puce';
+  bouton.textContent = '🎯 Régler d\'après ma prise';
+  bouton.dataset.aide = 'KARTER écoute ta prise : il mesure le bruit de ta pièce (les moments où tu ne chantes pas) et ta voix la plus douce. '
+    + 'Il place la porte anti-bruit entre les deux (le souffle est coupé, tes fins de mots passent) et dose l\'anti-souffle selon le bruit. '
+    + 'Laisse 1 ou 2 secondes de silence dans ta prise. Ctrl + Z pour annuler.';
+  // On relit la piste au moment du clic (après un Ctrl + Z, l'objet du dessin n'est plus le bon)
+  bouton.addEventListener('click', () => {
+    const actuelle = etat.projet.pistes.find((p) => p.id === piste.id);
+    if (actuelle) reglerNettoyageAuto(actuelle);
+  });
+  ligne.appendChild(bouton);
+  return ligne;
+}
+
 /* ------------------------- L'instru ------------------------- */
 
 // L'onglet montre l'instru (au lieu de la piste sélectionnée) tant qu'on ne choisit pas une autre piste
@@ -331,6 +445,7 @@ export const ongletEffets = {
         t.className = 'fx-section-titre';
         t.textContent = carte.section;
         grille.appendChild(t);
+        if (carte.section === 'Nettoyer la voix') grille.appendChild(ligneReglageAuto(piste));
       } else {
         grille.appendChild(carteEffet(piste, carte));
       }

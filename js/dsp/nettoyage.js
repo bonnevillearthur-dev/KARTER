@@ -160,6 +160,87 @@ export function noiseGate(signal, sr, valeur) {
 }
 
 /* ------------------------------------------------------------------ */
+/*            2 bis. Régler la porte et l'anti-souffle tout seul        */
+/* ------------------------------------------------------------------ */
+
+/** Le centile p (0 à 1) d'une liste de nombres DÉJÀ TRIÉE (du plus petit au plus grand). */
+const centile = (tri, p) => tri[Math.min(tri.length - 1, Math.floor(p * tri.length))];
+
+/**
+ * Mesure le bruit de fond et la voix d'une prise brute.
+ * On découpe le son en fenêtres de 20 ms et on calcule le niveau (RMS, en dB)
+ * de chacune, puis on les range du plus faible au plus fort :
+ *   - bruitDb     = les 5 % les plus calmes (les passages sans voix) ;
+ *   - voixDouceDb = les passages chantés les plus doux (bas de la voix) ;
+ *   - voixForteDb = les passages chantés les plus forts.
+ * "silenceOk" dit si on a trouvé de vrais passages sans voix : un bruit de
+ * fond est régulier, donc ses fenêtres ont presque toutes le même niveau.
+ * Les fenêtres à zéro pile ("silence numérique") ne comptent pas comme du bruit.
+ *
+ * @param {Float32Array} signal  la prise (mono)
+ * @param {number} sr            fréquence d'échantillonnage
+ * @returns {{ bruitDb, voixDouceDb, voixForteDb, ecartDb, silenceOk, partMuette }}
+ *   (les niveaux valent null si on n'a rien pu mesurer)
+ */
+export function mesurerBruitEtVoix(signal, sr) {
+  const n = Math.max(1, Math.round(sr * 0.02));
+  const niveaux = [];
+  let muettes = 0;
+  for (let debut = 0; debut + n <= signal.length; debut += n) {
+    let somme = 0;
+    for (let i = debut; i < debut + n; i++) somme += signal[i] * signal[i];
+    const rms = Math.sqrt(somme / n);
+    if (rms < 1e-5) muettes++; // sous -100 dB : du zéro numérique, pas un vrai bruit de pièce
+    else niveaux.push(20 * Math.log10(rms));
+  }
+  const total = niveaux.length + muettes;
+  const vide = { bruitDb: null, voixDouceDb: null, voixForteDb: null, ecartDb: null, silenceOk: false, partMuette: total ? muettes / total : 1 };
+  if (niveaux.length < 25) return vide; // moins d'une demi-seconde de son
+  niveaux.sort((a, b) => a - b);
+
+  const bruitDb = centile(niveaux, 0.05); // il suffit d'un peu de silence (5 % de la prise)
+  // La voix : les fenêtres nettement au-dessus du bruit (au moins 10 dB)
+  const voix = niveaux.filter((db) => db > bruitDb + 10);
+  if (voix.length < 10) return { ...vide, bruitDb };
+  const voixDouceDb = centile(voix, 0.1);
+  const voixForteDb = centile(voix, 0.9);
+  // Vrai silence ? Les 1 % et les 5 % les plus calmes doivent être proches (bruit régulier)
+  const plancherRegulier = bruitDb - centile(niveaux, 0.01) < 6;
+  return {
+    bruitDb, voixDouceDb, voixForteDb,
+    ecartDb: voixForteDb - bruitDb,
+    silenceOk: plancherRegulier && voixForteDb - bruitDb >= 15,
+    partMuette: muettes / total,
+  };
+}
+
+/** La "valeur" 0-100 de la porte qui donne ce seuil (en dB) : l'inverse de noiseGate. */
+export const valeurPortePourSeuil = (seuilDb) => Math.round((seuilDb + 60) / 0.45);
+
+/**
+ * À partir d'une mesure (voir ci-dessus), propose les réglages de nettoyage.
+ *  - Porte : seuil 6 dB au-dessus du bruit (le bruit ne l'ouvre jamais),
+ *    mais au moins 8 dB SOUS la voix la plus douce (les fins de mots passent).
+ *    Si la voix est trop proche du bruit, on n'a pas la place : porte éteinte.
+ *  - Anti-souffle : plus la voix est proche du bruit, plus on nettoie,
+ *    mais jamais plus de 50 (au-delà, la voix devient métallique).
+ * @returns {{ gate: {actif, valeur}, bruit: {actif, valeur}, seuilDb }}
+ */
+export function reglerNettoyage({ bruitDb, voixDouceDb, ecartDb }) {
+  let seuilDb = Math.min(bruitDb + 6, voixDouceDb - 8);
+  let valeur = Math.min(70, Math.max(1, valeurPortePourSeuil(seuilDb)));
+  seuilDb = -60 + valeur * 0.45; // le seuil vraiment obtenu (arrondi, bornes)
+  const porteOk = seuilDb >= bruitDb + 3 && seuilDb <= voixDouceDb - 5;
+  const gate = porteOk ? { actif: true, valeur } : { actif: false }; // éteint : on garde l'ancienne valeur
+
+  // Anti-souffle : écart ≥ 42 dB = pièce calme → éteint ; puis de 15 (léger) à 50 (fort) vers 20 dB d'écart
+  const bruit = ecartDb >= 42
+    ? { actif: false }
+    : { actif: true, valeur: Math.round(Math.min(50, 15 + (42 - ecartDb) * (35 / 22))) };
+  return { gate, bruit, seuilDb };
+}
+
+/* ------------------------------------------------------------------ */
 /*                            3. Dé-esseur                             */
 /* ------------------------------------------------------------------ */
 
