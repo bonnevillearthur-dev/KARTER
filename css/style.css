@@ -484,6 +484,19 @@ kbd {
 .grand-vumetre i.vert { background: var(--vert); }
 .grand-vumetre i.jaune { background: var(--jaune); }
 .grand-vumetre i.rouge { background: var(--alerte); }
+/* La zone à viser (étape "Règle le niveau") : un trait violet sous les segments */
+.grand-vumetre { margin-bottom: 4px; }
+.grand-vumetre i[data-cible] { box-shadow: 0 5px 0 -1px var(--violet); }
+.resultat-test { white-space: pre-line; min-height: 1.5em; }
+.avertissement-test { color: var(--jaune) !important; }
+/* Le bilan du test : un voyant de couleur par ligne */
+.bilan-test { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.bilan-test li { display: grid; grid-template-columns: 12px 110px 1fr; gap: 10px; align-items: baseline; line-height: 1.45; }
+.bilan-test li::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--ligne-2); align-self: center; }
+.bilan-test li.ok::before { background: var(--vert); }
+.bilan-test li.attention::before { background: var(--jaune); }
+.bilan-test li.alerte::before { background: var(--alerte); }
+.bilan-test li span { color: var(--texte-doux); }
 
 .decompte {
   position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; pointer-events: none;

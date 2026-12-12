@@ -28,7 +28,7 @@ import { activerRaccourcis } from './ui/raccourcis.js';
 import { activerBullesAide } from './ui/aide.js';
 import { actionsMontage } from './ui/montage.js';
 import { Enregistrement } from './audio/enregistrement.js';
-import { microOuvert, niveauMicro, fermerMicro } from './audio/micro.js';
+import { microOuvert, niveauMicro, niveauBrutMicro, fermerMicro } from './audio/micro.js';
 import { ouvrirTestMicro } from './ui/test-micro.js';
 import { activerPrisesTraitees, sonTraite } from './audio/prises-traitees.js';
 import { activerNavigateur } from './ui/navigateur.js';
@@ -294,16 +294,21 @@ function formaterTemps(secondes) {
 /** Vumètre du micro + message "trop fort / trop faible" (on garde le pic affiché 1,2 s). */
 let picMaintenu = 0;
 let heurePic = 0;
+let satureDansLaPrise = false; // reste allumé jusqu'à la fin de la prise : on ne peut pas le rater
 function majMicro() {
   if (!microOuvert()) return;
-  const niveau = niveauMicro();
+  // Si la carte son sature (niveau brut au maximum), on l'affiche même quand le gain de KARTER est bas
+  const niveau = niveauBrutMicro() >= 0.99 ? 1 : niveauMicro();
   afficherNiveau($('vumetre-micro'), niveau);
   const maintenant = performance.now();
   if (niveau >= picMaintenu || maintenant - heurePic > 1200) { picMaintenu = niveau; heurePic = maintenant; }
+  if (!enregistrement.enCours) satureDansLaPrise = false;
+  else if (niveau >= 0.98) satureDansLaPrise = true;
   const message = $('message-micro');
   let texte = 'Micro : parle pour tester';
   let classe = '';
   if (picMaintenu >= 0.98) { texte = 'Trop fort : ça sature !'; classe = 'alerte'; }
+  else if (satureDansLaPrise) { texte = 'A saturé pendant la prise : recule un peu'; classe = 'alerte'; }
   else if (picMaintenu >= 0.75) { texte = 'Micro : un peu fort'; classe = 'attention'; }
   else if (picMaintenu >= 0.12) { texte = 'Niveau du micro : parfait'; classe = 'ok'; }
   else if (picMaintenu >= 0.02) { texte = 'Micro : un peu faible'; classe = 'attention'; }

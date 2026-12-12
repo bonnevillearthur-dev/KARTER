@@ -34,6 +34,16 @@ export async function terminerEnregistrement() {
   else if (instance.arret) await instance.arret;
 }
 
+/** Met la lecture en pause (pour le test du micro : l'instru fausserait les mesures). */
+export function mettreEnPause() {
+  if (instance && !instance.enCours && instance.transport.enLecture) instance.transport.pause();
+}
+
+/** Vrai pendant qu'une prise est en train d'être enregistrée. */
+export function enregistrementEnCours() {
+  return Boolean(instance?.enCours);
+}
+
 export class Enregistrement {
   /**
    * @param {object} options  { transport, metronome, decompteActif(), retourActif(), surEtat(enCours) }

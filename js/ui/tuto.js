@@ -7,6 +7,8 @@
    (touche ? → "Revoir le tuto").
    ===================================================================== */
 
+import { ouvrirTestMicro } from './test-micro.js';
+
 const CLE = 'karter-tuto-vu';
 
 const ETAPES = [
@@ -17,7 +19,8 @@ const ETAPES = [
   { cible: () => document.getElementById('champ-bpm')?.parentElement?.parentElement, titre: '2. Tempo et tonalité',
     texte: 'Détectés automatiquement. Le tempo cale le métronome et l\'écho ; la tonalité guide l\'autotune. Si ça ne colle pas, corrige ici.' },
   { cible: '#message-micro', titre: '3. Teste ton micro',
-    texte: 'Clique ici : KARTER règle le volume du micro pour toi. Mets un casque, sinon le micro capte l\'instru.' },
+    texte: 'Clique ici : KARTER règle le volume du micro pour toi et vérifie le bruit et le décalage. Mets un casque, sinon le micro capte l\'instru.',
+    action: { texte: 'Tester maintenant', faire: ouvrirTestMicro } },
   { cible: () => document.querySelector('.piste[data-piste] .piste-entete') ?? document.querySelector('.ajout-piste'), titre: '4. Tes pistes',
     texte: 'Jusqu\'à 16 pistes de voix. Le bouton R "arme" la piste qui va enregistrer. Chaque enregistrement crée une prise : choisis la meilleure sous le nom de la piste.' },
   { cible: '#btn-rec', titre: '5. Enregistre',
@@ -90,6 +93,14 @@ export function lancerTuto() {
     ok.textContent = index === 0 ? 'C\'est parti' : index === ETAPES.length - 1 ? 'Terminer' : 'Suivant';
     ok.addEventListener('click', suivant);
     boutons.append(passer, ok);
+    if (etape.action) {
+      // Un raccourci : on quitte la visite pour faire l'action tout de suite (on peut revoir le tuto avec ?)
+      const direct = document.createElement('button');
+      direct.className = 'btn-secondaire';
+      direct.textContent = etape.action.texte;
+      direct.addEventListener('click', () => { fermer(); etape.action.faire(); });
+      boutons.insertBefore(direct, ok);
+    }
     bulle.append(h, p, compteur, boutons);
 
     // Placement de la bulle : à côté de la cible, sans sortir de l'écran
