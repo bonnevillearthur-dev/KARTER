@@ -53,7 +53,9 @@ function requete(magasin, mode, action) {
     const tx = db.transaction(magasin, mode);
     const r = action(tx.objectStore(magasin));
     tx.oncomplete = () => resoudre(r?.result);
-    tx.onerror = () => rejeter(tx.error);
+    // Quand c'est UNE demande qui échoue (ex. plus de place), tx.error est encore vide à ce moment :
+    // la vraie erreur est sur la demande (ev.target). Sans ça, on ne reconnaîtrait pas "plus de place".
+    tx.onerror = (ev) => rejeter(ev.target?.error ?? tx.error);
     tx.onabort = () => rejeter(tx.error);
   }));
 }
@@ -225,7 +227,16 @@ export async function ouvrirProjet(id) {
   for (const sonId of sonsDuProjet(projet)) {
     if (etat.buffers.has(sonId) || etat.fichiers.has(sonId)) continue;
     const entree = await lireSon(sonId);
-    if (entree) await restaurerSon(entree); else manquants.push(sonId);
+    if (!entree) { manquants.push(sonId); continue; }
+    // Un son illisible ne doit pas empêcher d'ouvrir tout le projet : on le compte comme manquant
+    // (il reste intact dans la base : rien n'est effacé)
+    try {
+      await restaurerSon(entree);
+    } catch (erreur) {
+      console.error('Son illisible :', sonId, erreur);
+      etat.fichiers.delete(sonId);
+      manquants.push(sonId);
+    }
   }
   libererMemoire(projet);
   chargerProjet(projet);
@@ -306,8 +317,21 @@ export async function ouvrirFichierKarter(fichier) {
   const vue = new DataView(octets);
   const magie = String.fromCharCode(...new Uint8Array(octets, 0, Math.min(8, octets.byteLength)));
   if (magie !== MAGIE) throw new Error('Ce fichier n\'est pas un projet KARTER.');
+  // Fichier coupé (téléchargement ou copie interrompus) ou abîmé : on le dit clairement AVANT de toucher
+  // à quoi que ce soit (sinon on lirait des sons à moitié vides, remplis de valeurs fausses)
+  const abime = new Error('le fichier est incomplet ou abîmé (copie ou téléchargement interrompu ?). Essaie une autre copie de sécurité.');
+  if (octets.byteLength < 12) throw abime;
   const tailleTexte = vue.getUint32(8, true);
-  const { projet, sons } = JSON.parse(new TextDecoder().decode(new Uint8Array(octets, 12, tailleTexte)));
+  if (12 + tailleTexte > octets.byteLength) throw abime;
+  let projet, sons;
+  try {
+    ({ projet, sons } = JSON.parse(new TextDecoder().decode(new Uint8Array(octets, 12, tailleTexte))));
+  } catch {
+    throw abime;
+  }
+  if (!projet || !Array.isArray(projet.pistes) || !Array.isArray(sons)) throw abime;
+  const tailleSons = sons.reduce((total, s) => total + (s.longueur ?? 0), 0);
+  if (12 + tailleTexte + tailleSons > octets.byteLength) throw abime;
   await fileSauvegardes;
   // Un projet avec le même identifiant existe déjà (ancienne copie de sécurité du même projet) :
   // on l'ouvre comme une COPIE, pour ne jamais écraser la version du navigateur

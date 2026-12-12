@@ -76,7 +76,13 @@ export async function ouvrirProjetExemple() {
 async function ouvrir(id) {
   if (id === etat.projet.id) return;
   if (!(await quitterProjetActuel())) return;
-  const resultat = await ouvrirProjet(id);
+  let resultat = false;
+  try {
+    resultat = await ouvrirProjet(id);
+  } catch (erreur) {
+    // Base de données inaccessible, projet abîmé… : un message plutôt qu'un clic qui ne fait rien
+    console.error('Ouverture du projet :', erreur);
+  }
   if (!resultat) { afficherMessage('Impossible d\'ouvrir ce projet.', 'erreur'); return; }
   afficherMessage(`Projet « ${etat.projet.nom} » ouvert.`, 'succes', 2500);
   if (resultat.manquants) afficherMessage(`${resultat.manquants} son(s) introuvable(s) dans la sauvegarde.`, 'erreur', 7000);

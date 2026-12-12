@@ -17,7 +17,7 @@
 import { etat } from '../etat/etat.js';
 import { priseActive, pisteAudible } from '../etat/projet.js';
 import { obtenirContexte } from './moteur.js';
-import { construireGraphe } from './graphe.js';
+import { construireGraphe, TYPES_REVERB, TYPES_ECHO } from './graphe.js';
 import { sonsDuProjet } from './sons.js';
 import { attendreTraitements } from './prises-traitees.js';
 import { encoderWav, encoderMp3, creerZip, telecharger, nomDeFichier } from './formats.js';
@@ -30,7 +30,9 @@ import { encoderWav, encoderMp3, creerZip, telecharger, nomDeFichier } from './f
 /** Fin de ce qu'on ENTEND : l'instru (si elle n'est pas coupée) et les prises actives des pistes audibles. */
 function finAudible(p) {
   let fin = 0;
-  if (p.instru && !p.instru.muet) fin = etat.buffers.get(p.instru.bufferId)?.duration ?? 0;
+  // Une piste en solo coupe aussi l'instru (comme dans graphe.js) : elle ne doit pas rallonger l'export
+  const unSolo = p.pistes.some((piste) => piste.solo);
+  if (p.instru && !p.instru.muet && !unSolo) fin = etat.buffers.get(p.instru.bufferId)?.duration ?? 0;
   for (const piste of p.pistes) {
     if (!pisteAudible(p, piste)) continue;
     for (const clip of priseActive(piste)?.clips ?? []) fin = Math.max(fin, clip.debut + clip.duree);
@@ -38,12 +40,36 @@ function finAudible(p) {
   return fin;
 }
 
-export function plageExport(zone, passage = {}) {
-  const p = etat.projet;
+/**
+ * Combien de temps laisser la réverb et l'écho s'éteindre après le dernier son :
+ * au moins 2 s, plus si une piste audible utilise une longue réverb (Cathédrale : 4,5 s)
+ * ou un écho lent (on attend que les répétitions soient 100 fois plus faibles, -40 dB).
+ * Plafonné à 8 s pour ne pas finir le fichier par un long silence.
+ */
+function dureeQueue(p) {
+  let queue = 2;
+  for (const piste of p.pistes) {
+    if (!pisteAudible(p, piste)) continue;
+    const auto = (parametre) => p.automation.some((a) => a.pisteId === piste.id && a.parametre === parametre && a.points.length);
+    const e = piste.effets;
+    if ((e.reverb.actif && e.reverb.valeur > 0) || auto('reverb')) {
+      queue = Math.max(queue, (TYPES_REVERB[e.reverb.type] ?? TYPES_REVERB.salle).duree);
+    }
+    if ((e.echo.actif && e.echo.valeur > 0) || auto('echo')) {
+      const te = TYPES_ECHO[e.echo.type] ?? TYPES_ECHO.pointee;
+      const temps = te.secondes ?? (60 / p.bpm) * te.temps;
+      const repetitions = Math.ceil(Math.log(0.01) / Math.log(te.retour));
+      queue = Math.max(queue, temps * repetitions);
+    }
+  }
+  return Math.min(8, queue);
+}
+
+export function plageExport(zone, passage = {}, p = etat.projet) {
   if (zone === 'boucle' && p.boucle.fin - p.boucle.debut > 0.2) return { debut: p.boucle.debut, fin: p.boucle.fin, queue: 0 };
   if (zone === 'passage' && passage.a > passage.de) return { debut: passage.de, fin: passage.a, queue: 0 };
-  // Tout le morceau + 2 s pour laisser la réverb et l'écho s'éteindre
-  return { debut: 0, fin: Math.max(1, finAudible(p)), queue: 2 };
+  // Tout le morceau + le temps de laisser la réverb et l'écho s'éteindre
+  return { debut: 0, fin: Math.max(1, finAudible(p)), queue: dureeQueue(p) };
 }
 
 /**
@@ -126,10 +152,11 @@ export async function exporterMorceau(reglages, etape) {
 export async function exporterStems(reglages, etape) {
   etape('Préparation des effets…', 0.02);
   await attendreTraitements();
-  const plage = plageExport(reglages.zone, reglages.passage);
   // Copie du projet sans solo (sinon les autres pistes seraient muettes)
   const projet = JSON.parse(JSON.stringify(etat.projet));
   for (const piste of projet.pistes) piste.solo = false;
+  // La durée se calcule sur cette copie : avec un solo, la fin des AUTRES pistes serait coupée
+  const plage = plageExport(reglages.zone, reglages.passage, projet);
   const aRendre = [];
   if (projet.instru && !projet.instru.muet) aRendre.push({ nom: 'Instru', pistes: new Set(), instru: true });
   for (const piste of projet.pistes) {
