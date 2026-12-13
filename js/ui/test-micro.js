@@ -375,6 +375,7 @@ export function ouvrirTestMicro() {
           ligne.querySelector('output').textContent = `${manuel} ms`;
           resultat.textContent = `Latence réelle mesurée : ${Math.round(ms)} ms. Réglage appliqué : ta voix sera calée sur l'instru.`
             + (tresGrande ? ' C\'est un très gros retard (typique du Bluetooth) : avec un casque à fil, ce sera bien plus confortable.' : '');
+          majRetour();
         } catch (erreur) {
           resultat.textContent = erreur.message;
         } finally {
@@ -383,7 +384,61 @@ export function ouvrirTestMicro() {
         }
       });
       mesure.append(explication, bouton, resultat);
-      fenetre.append(mesure, ligne, aide);
+
+      // Le retour casque : comment tu t'entends pendant la prise (et avec quel retard)
+      const blocRetour = document.createElement('div');
+      blocRetour.className = 'choix-retour';
+      const titreRetour = document.createElement('b');
+      titreRetour.textContent = 'Dans ton casque pendant la prise';
+      const choix = document.createElement('div');
+      choix.className = 'choix-retour-boutons';
+      choix.setAttribute('role', 'radiogroup');
+      choix.setAttribute('aria-label', 'Retour casque');
+      const OPTIONS_RETOUR = [
+        { mode: 'effets', texte: 'Avec les effets', aide: 'Tu t\'entends avec tous les effets de la piste (compresseur, autotune en direct…). Le plus agréable, si le retard reste faible.' },
+        { mode: 'rapide', texte: 'Rapide', aide: 'Sans le compresseur ni l\'autotune en direct, les deux effets qui retardent ta voix. Le retard le plus court possible avec KARTER.' },
+        { mode: 'coupe', texte: 'Écoute directe de ma carte son', aide: 'KARTER ne te renvoie pas ta voix : tu t\'entends par la carte son (bouton MIX ou DIRECT MONITOR), sans aucun retard. Mais sans effets.' },
+      ];
+      const boutonsRetour = OPTIONS_RETOUR.map((o) => {
+        const b = document.createElement('button');
+        b.className = 'puce';
+        b.textContent = o.texte;
+        b.dataset.aide = o.aide;
+        b.setAttribute('role', 'radio');
+        b.addEventListener('click', () => {
+          micro.choisirModeRetour(o.mode);
+          // On s'entend dans le nouveau mode tout de suite (sauf pendant la mesure : pas de larsen)
+          if (o.mode !== 'coupe' && !bouton.disabled) micro.reglerRetour(true, pisteRetour());
+          majRetour();
+        });
+        choix.appendChild(b);
+        return { ...o, b };
+      });
+      const infoRetour = paragraphe('', 'petit-libelle');
+      infoRetour.setAttribute('aria-live', 'polite');
+      function majRetour() {
+        const mode = micro.reglagesMicro.retour;
+        for (const o of boutonsRetour) {
+          o.b.setAttribute('aria-checked', String(o.mode === mode));
+          o.b.classList.toggle('active', o.mode === mode);
+        }
+        if (mode === 'coupe') {
+          infoRetour.textContent = 'Retour de KARTER coupé. Allume l\'écoute directe sur ta carte son, sinon tu ne t\'entendras pas. (Les effets s\'entendront à la réécoute.)';
+          return;
+        }
+        const r = micro.retardRetour(pisteRetour());
+        const base = `Tu t'entendras avec environ ${r.ms} ms de retard`
+          + (r.effets ? ` (${r.carteSon} ms pour la carte son + ${r.effets} ms pour les effets)` : '')
+          + (r.mesure ? '.' : ', d\'après le navigateur : fais la mesure pour être sûr.');
+        const conseil = r.ms < 20 ? ' C\'est imperceptible.'
+          : r.ms < 35 ? ' La plupart des gens ne le remarquent pas.'
+            : r.effets && mode !== 'rapide' ? ' C\'est assez pour sentir un écho : essaie « Rapide ».'
+              : ' C\'est assez pour sentir un écho : si ta carte son a une écoute directe, choisis-la.';
+        infoRetour.textContent = base + conseil;
+      }
+      majRetour();
+      blocRetour.append(titreRetour, choix, infoRetour);
+      fenetre.append(mesure, ligne, aide, blocRetour);
       boutons([
         { texte: 'Retour', action: () => aller(4) },
         { texte: 'Suivant', classe: 'btn-principal', action: () => aller(6) },
@@ -455,7 +510,7 @@ export function ouvrirTestMicro() {
     if (bilan.latenceMs === undefined) {
       lignes.push({ classe: 'neutre', titre: 'Latence', texte: 'Pas mesurée : KARTER se fie au navigateur. Si ta voix est décalée sur l\'instru, reviens faire la mesure (étape 5).' });
     } else if (bilan.latenceMs > 40) {
-      lignes.push({ classe: 'attention', titre: 'Latence', texte: `${bilan.latenceMs} ms, corrigée dans les prises. Mais tu t'entendras avec ce retard dans le casque : si ça te gêne pour rapper, coupe le bouton « Retour casque » (et utilise l'écoute directe de ta carte son si elle en a une).` });
+      lignes.push({ classe: 'attention', titre: 'Latence', texte: `${bilan.latenceMs} ms, corrigée dans les prises. Mais tu t'entendras avec ce retard dans le casque : si ça te gêne pour rapper, choisis « Rapide » ou « Écoute directe de ma carte son » à l'étape Latence.` });
     } else {
       lignes.push({ classe: 'ok', titre: 'Latence', texte: `${bilan.latenceMs} ms, corrigée automatiquement.` });
     }

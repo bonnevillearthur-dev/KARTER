@@ -12,7 +12,7 @@
      js/ui/     → tout ce qui concerne l'affichage et les boutons
    ===================================================================== */
 
-import { etat, modifier, surChangement, annuler, retablir, peutAnnuler, peutRetablir, basculerComparaison } from './etat/etat.js';
+import { etat, modifier, surChangement, annuler, retablir, peutAnnuler, peutRetablir, basculerComparaison, pisteParId } from './etat/etat.js';
 import { Transport } from './audio/transport.js';
 import { Metronome } from './audio/metronome.js';
 import { Lecteur } from './audio/lecteur.js';
@@ -28,7 +28,7 @@ import { activerRaccourcis } from './ui/raccourcis.js';
 import { activerBullesAide } from './ui/aide.js';
 import { actionsMontage } from './ui/montage.js';
 import { Enregistrement } from './audio/enregistrement.js';
-import { microOuvert, niveauMicro, niveauBrutMicro, fermerMicro } from './audio/micro.js';
+import { microOuvert, niveauMicro, niveauBrutMicro, fermerMicro, reglagesMicro, basculerRetour, reglerRetour, retardRetour } from './audio/micro.js';
 import { ouvrirTestMicro } from './ui/test-micro.js';
 import { activerPrisesTraitees, sonTraite } from './audio/prises-traitees.js';
 import { activerNavigateur } from './ui/navigateur.js';
@@ -83,6 +83,7 @@ const enregistrement = new Enregistrement({
     $('btn-rec').classList.toggle('en-cours', enCours);
     $('texte-rec').textContent = enCours ? 'STOP' : 'REC';
     $('tete-lecture').classList.toggle('enregistrement', enCours);
+    if (enCours) prevenirRetardRetour();
   },
 });
 
@@ -146,8 +147,50 @@ function basculerBoucle() {
   }
 }
 $('btn-boucle').addEventListener('click', basculerBoucle);
-for (const id of ['btn-decompte', 'btn-retour']) {
-  $(id).addEventListener('click', () => $(id).setAttribute('aria-pressed', String($(id).getAttribute('aria-pressed') !== 'true')));
+$('btn-decompte').addEventListener('click', () => $('btn-decompte').setAttribute('aria-pressed', String(!estActif('btn-decompte'))));
+
+/* Retour casque : le bouton coupe / rallume (le mode "avec effets" ou "rapide" se choisit
+   dans le test du micro). Le réglage est gardé pour chaque micro. */
+const pisteRetour = () => pisteParId(enregistrement.enCours?.pisteId) ?? pisteParId(etat.pisteArmee) ?? etat.projet.pistes[0];
+function afficherBoutonRetour() {
+  $('btn-retour').setAttribute('aria-pressed', String(reglagesMicro.retour !== 'coupe'));
+}
+$('btn-retour').addEventListener('click', () => {
+  basculerRetour();
+  // Pendant une prise, le changement s'entend tout de suite
+  if (enregistrement.enCours) reglerRetour(reglagesMicro.retour !== 'coupe', pisteRetour());
+  afficherMessage(reglagesMicro.retour === 'coupe'
+    ? 'Retour casque coupé : KARTER ne te renvoie plus ta voix (utile avec l\'écoute directe de ta carte son).'
+    : `Retour casque allumé${reglagesMicro.retour === 'rapide' ? ' (rapide : sans compresseur ni autotune en direct)' : ''}.`, 'info', 3500);
+});
+// La bulle d'aide du bouton donne le retard réel, calculé au moment où on la regarde
+$('btn-retour').addEventListener('mouseenter', () => {
+  const textes = {
+    effets: 'Retour casque : tu t\'entends avec les effets pendant que tu enregistres.',
+    rapide: 'Retour casque RAPIDE : sans compresseur ni autotune en direct, pour moins de retard.',
+    coupe: 'Retour casque coupé (écoute directe de ta carte son). Clique pour le rallumer.',
+  };
+  let texte = textes[reglagesMicro.retour] ?? textes.effets;
+  if (reglagesMicro.retour !== 'coupe' && microOuvert()) {
+    const r = retardRetour(pisteRetour());
+    texte += ` Retard dans ton casque : environ ${r.ms} ms${r.mesure ? '' : ' (estimé : mesure-le dans le test du micro)'}.`;
+  }
+  $('btn-retour').dataset.aide = texte;
+});
+window.addEventListener('karter:retour-change', afficherBoutonRetour);
+afficherBoutonRetour();
+
+/** Au début d'une prise : si tu vas t'entendre avec un gros retard, on te le dit (une fois par session). */
+let retardDejaSignale = false;
+function prevenirRetardRetour() {
+  if (retardDejaSignale || reglagesMicro.retour === 'coupe' || !microOuvert()) return;
+  const r = retardRetour(pisteRetour());
+  if (r.ms < 35) return;
+  retardDejaSignale = true;
+  const conseil = r.effets > 0 && reglagesMicro.retour !== 'rapide'
+    ? ` Les effets en ajoutent ${r.effets} : passe en retour « rapide » (test du micro, étape Latence).`
+    : ' Si ta carte son a une écoute directe (bouton MIX / DIRECT), utilise-la et coupe le retour casque.';
+  afficherMessage(`Tu t'entends avec environ ${r.ms} ms de retard dans le casque : ça peut donner une impression d'écho. Ta prise, elle, sera bien calée.${conseil}`, 'info', 9000);
 }
 
 /* ---------- 5. Annuler / Rétablir ---------- */

@@ -176,8 +176,12 @@ class Autotune extends AudioWorkletProcessor {
     this.correction = 0;  // en demi-tons
     this.flex = new Flex();
     this.ratio = 1;
-    // Décaleur : longueur de la fenêtre de relecture (~35 ms)
-    this.L = Math.round(sampleRate * 0.035);
+    // Décaleur : longueur de la fenêtre de relecture (~25 ms).
+    // C'est elle qui fixe le RETARD du retour casque : on entend la voix avec environ une
+    // demi-fenêtre de retard (~12 ms). Plus court = moins de retard, mais elle doit rester plus
+    // longue qu'une vibration de la voix la plus grave (≈ 14 ms à 70 Hz), sinon ça grésille.
+    this.L = Math.round(sampleRate * 0.025);
+    this.marge = 16;      // la tête de lecture reste au moins 16 échantillons derrière l'écriture (0,3 ms)
     this.phase = 0;       // de 0 à 1 : position de la tête 1 dans sa fenêtre
   }
 
@@ -262,8 +266,8 @@ class Autotune extends AudioWorkletProcessor {
       this.phase += (1 - this.ratio) / this.L;
       this.phase -= Math.floor(this.phase);
       const p2 = (this.phase + 0.5) % 1;
-      const retard1 = 64 + this.phase * this.L;
-      const retard2 = 64 + p2 * this.L;
+      const retard1 = this.marge + this.phase * this.L;
+      const retard2 = this.marge + p2 * this.L;
       const g1 = Math.sin(Math.PI * this.phase);  // fondu : 0 aux bords, 1 au milieu
       const g2 = Math.sin(Math.PI * p2);
       const y = this.lire(retard1) * g1 * g1 + this.lire(retard2) * g2 * g2;

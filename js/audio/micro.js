@@ -28,9 +28,30 @@ const CLE_REGLAGES = 'karter-reglages-micro';
  *  - latenceManuelleMs : la correction du retard (une carte son USB n'a pas le retard d'une webcam)
  *  - teste / bilan     : ce micro a-t-il passé le test ? et qu'a-t-on mesuré ?
  *  - entree            : quelle entrée de la carte son utiliser ('auto', '1', '2', 'les-deux')
+ *  - retour            : comment tu t'entends dans le casque (voir MODES_RETOUR)
+ *  - retourAvant       : le mode utilisé avant de couper le retour (pour le rallumer pareil)
  */
-const DEFAUTS_PAR_MICRO = { gain: 1, latenceManuelleMs: 0, teste: false, bilan: null, entree: 'auto' };
+const DEFAUTS_PAR_MICRO = { gain: 1, latenceManuelleMs: 0, teste: false, bilan: null, entree: 'auto', retour: 'effets', retourAvant: 'effets' };
 const ENTREES_POSSIBLES = ['auto', '1', '2', 'les-deux'];
+
+/**
+ * LE RETOUR CASQUE ET SON RETARD
+ * Quand tu t'écoutes dans le casque, ta voix fait un aller-retour : micro → carte son →
+ * ordinateur → carte son → casque. Ça prend du temps (souvent 20 à 60 ms sur PC), et
+ * certains effets en ajoutent encore un peu. Au-delà de ~30 ms, on s'entend "en écho"
+ * et c'est gênant pour rapper. Trois façons de s'écouter :
+ *  - 'effets' : avec tous les effets de la piste (compresseur, autotune en direct…) ;
+ *  - 'rapide' : sans les deux effets qui RETARDENT le son (compresseur, autotune en direct),
+ *               les autres (égaliseur, réverb, écho) restent : c'est le retard minimum ;
+ *  - 'coupe'  : KARTER ne te renvoie pas ta voix. À choisir si ta carte son a une
+ *               "écoute directe" (bouton MIX / DIRECT MONITOR) : là, zéro retard.
+ * La PRISE, elle, est toujours enregistrée brute et recalée : ce réglage ne change que ce que tu entends.
+ */
+export const MODES_RETOUR = ['effets', 'rapide', 'coupe'];
+// Le compresseur du navigateur "regarde en avance" de 6 ms pour ne rien laisser dépasser : il retarde le son d'autant
+const RETARD_COMPRESSEUR_MS = 6;
+// L'autotune en direct relit le son avec ~12 ms de retard (voir worklets/autotune-worklet.js : 16 échantillons + une demi-fenêtre de 25 ms)
+const RETARD_AUTOTUNE_MS = 13;
 
 /**
  * Réglages du micro, gardés dans le navigateur d'une session à l'autre.
@@ -205,6 +226,9 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
     cleActive = cle;
   }
   if (!ENTREES_POSSIBLES.includes(reglagesMicro.entree)) reglagesMicro.entree = 'auto';
+  if (!MODES_RETOUR.includes(reglagesMicro.retour)) reglagesMicro.retour = 'effets';
+  // Le bouton "Retour casque" en haut de l'écran suit le réglage de CE micro
+  window.dispatchEvent(new CustomEvent('karter:retour-change'));
   if (!flux) return { ok: false, message: 'Le micro a été fermé pendant son ouverture. Réessaie.' };
   // Combien de voies le navigateur nous donne vraiment (null : il ne le dit pas)
   voiesAnnoncees = typeof infosPiste.channelCount === 'number' ? infosPiste.channelCount : null;
@@ -559,6 +583,20 @@ function creerMonitor(ctx) {
   chaine.brancherBus(bus);
   sortie.connect(obtenirSortie());
 
+  // Un aiguillage autour du compresseur : il retarde le son de 6 ms (voir RETARD_COMPRESSEUR_MS).
+  // Quand il ne sert à rien (effet éteint) ou en retour "rapide", la voix passe à côté.
+  const n = chaine.noeuds;
+  n.distSec.disconnect(n.compresseur);
+  n.distHumide.disconnect(n.compresseur);
+  const avantComp = ctx.createGain();
+  const viaComp = ctx.createGain();
+  const sautComp = ctx.createGain();
+  sautComp.gain.value = 0;
+  n.distSec.connect(avantComp);
+  n.distHumide.connect(avantComp);
+  avantComp.connect(viaComp).connect(n.compresseur);
+  avantComp.connect(sautComp).connect(n.compensation);
+
   const autotune = fabriqueAutotune ? fabriqueAutotune() : null;
   const direct = ctx.createGain();
   const viaAutotune = ctx.createGain();
@@ -566,7 +604,48 @@ function creerMonitor(ctx) {
   if (autotune) gainEntree.connect(autotune).connect(viaAutotune).connect(chaine.entree);
   const analyseur = creerAnalyseur(ctx); // pour voir sa voix en direct dans l'égaliseur
   chaine.noeuds.aigus.connect(analyseur);
-  monitor = { chaine, sortie, bus, autotune, direct, viaAutotune, analyseur };
+  monitor = { chaine, sortie, bus, autotune, direct, viaAutotune, analyseur, viaComp, sautComp };
+}
+
+/**
+ * Ce que le retour casque fait passer pour cette piste, selon le mode choisi.
+ * @returns {{ compresseur: boolean, module: boolean, autotune: boolean }}
+ *   module = l'autotune et/ou le vocodeur en direct (le petit module qui retarde un peu le son)
+ */
+function cheminRetour(piste) {
+  const rapide = reglagesMicro.retour === 'rapide';
+  const autotune = Boolean(fabriqueAutotune && !rapide && piste?.autotune.actif && piste.autotune.direct);
+  const vocodeur = Boolean(fabriqueAutotune && !rapide && piste?.effets.vocodeur?.actif);
+  return { compresseur: Boolean(!rapide && piste?.effets.compresseur.actif), module: autotune || vocodeur, autotune };
+}
+
+/**
+ * Le retard avec lequel tu t'entends dans le casque, en millisecondes.
+ * = l'aller-retour de la carte son (mesuré à l'étape "Latence" du test, sinon estimé
+ *   par le navigateur) + ce qu'ajoutent les effets du retour.
+ * @returns {{ ms: number, carteSon: number, effets: number, mesure: boolean }}
+ */
+export function retardRetour(piste) {
+  const carteSon = Math.round(latenceTotale() * 1000);
+  const c = cheminRetour(piste);
+  const effets = (c.compresseur ? RETARD_COMPRESSEUR_MS : 0) + (c.module ? RETARD_AUTOTUNE_MS : 0);
+  return { ms: carteSon + effets, carteSon, effets, mesure: Boolean(reglagesMicro.bilan?.latenceMs) };
+}
+
+/** Change la façon de s'écouter ('effets', 'rapide' ou 'coupe'), pour le micro ouvert. */
+export function choisirModeRetour(mode) {
+  if (!MODES_RETOUR.includes(mode)) return;
+  if (mode === 'coupe' && reglagesMicro.retour !== 'coupe') reglagesMicro.retourAvant = reglagesMicro.retour;
+  reglagesMicro.retour = mode;
+  sauverReglagesMicro();
+  window.dispatchEvent(new CustomEvent('karter:retour-change'));
+  // Si on est en train de s'écouter, le changement s'entend tout de suite
+  if (retour.actif || mode === 'coupe') reglerRetour(mode !== 'coupe', pisteParId(retour.pisteId));
+}
+
+/** Le bouton "Retour casque" : coupe, ou rallume dans le mode d'avant. */
+export function basculerRetour() {
+  choisirModeRetour(reglagesMicro.retour === 'coupe' ? (reglagesMicro.retourAvant || 'effets') : 'coupe');
 }
 
 /**
@@ -577,19 +656,26 @@ function creerMonitor(ctx) {
 let retour = { actif: false, pisteId: null }; // pour suivre les réglages pendant qu'on s'écoute
 
 export function reglerRetour(actif, piste) {
+  // Retour "coupé" (écoute directe de la carte son) : KARTER ne renvoie jamais la voix
+  if (reglagesMicro.retour === 'coupe') actif = false;
   retour = { actif, pisteId: piste?.id ?? retour.pisteId };
   if (!monitor) return;
   const ctx = obtenirContexte();
   if (piste) {
     monitor.chaine.reglerTempo(etat.projet.bpm);
     monitor.chaine.appliquer(piste, 1);
-    const autotuneDirect = Boolean(monitor.autotune && piste.autotune.actif && piste.autotune.direct);
-    // Le vocodeur s'entend aussi en direct (même petit module que l'autotune)
+    // Ce qui passe dans le retour (en mode "rapide" : ni compresseur ni module autotune / vocodeur)
+    const chemin = cheminRetour(piste);
+    const autotuneDirect = chemin.autotune;
     const voc = piste.effets.vocodeur;
-    const vocodeurDirect = Boolean(monitor.autotune && voc?.actif);
-    const viaModule = autotuneDirect || vocodeurDirect;
+    const vocodeurDirect = chemin.module && Boolean(voc?.actif);
+    const viaModule = chemin.module;
     monitor.direct.gain.setTargetAtTime(viaModule ? 0 : 1, ctx.currentTime, 0.02);
     monitor.viaAutotune.gain.setTargetAtTime(viaModule ? 1 : 0, ctx.currentTime, 0.02);
+    monitor.viaComp.gain.setTargetAtTime(chemin.compresseur ? 1 : 0, ctx.currentTime, 0.02);
+    monitor.sautComp.gain.setTargetAtTime(chemin.compresseur ? 0 : 1, ctx.currentTime, 0.02);
+    // Sans compresseur, pas de "rattrapage" de volume : sinon la voix serait trop forte dans le casque
+    if (!chemin.compresseur) monitor.chaine.noeuds.compensation.gain.setTargetAtTime(1, ctx.currentTime, 0.02);
     monitor.autotune?.port.postMessage({
       racine: etat.projet.tonalite.racine,
       mode: etat.projet.tonalite.mode,

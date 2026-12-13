@@ -580,6 +580,9 @@ kbd {
 /* Test micro, étape 4 : bloc "Mesurer automatiquement" */
 .mesure-latence { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .mesure-latence p { margin: 0; }
+/* Test du micro : le choix du retour casque (avec effets / rapide / écoute directe) */
+.choix-retour { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ligne); display: flex; flex-direction: column; gap: 8px; }
+.choix-retour-boutons { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Barre des outils de montage : flotte en bas de la timeline */
 .barre-montage {
