@@ -6,9 +6,18 @@
    on ne déclenche rien, sinon taper "M" dans un champ couperait le métronome !
    ===================================================================== */
 
+// Raccourcis ajoutés par d'autres parties de l'appli (ex. P pour le punch, voir ui/punch.js)
+const ajoutes = {};
+
+/** Ajoute un raccourci d'une seule touche (en minuscule), par exemple ajouterRaccourci('p', fn). */
+export function ajouterRaccourci(touche, action) {
+  ajoutes[touche] = action;
+}
+
 /**
  * @param {Object<string, Function>} actions
  *   clés : 'espace', 'entree', 'r', 'l', 'm', 'b', 'c', 'a', 'suppr', 'ctrl+z', 'ctrl+y', 'ctrl+d', 'ctrl+s', '?'
+ *   et 'x' (comparer avec le morceau de référence)
  */
 export function activerRaccourcis(actions) {
   const modal = document.getElementById('modal-raccourcis');
@@ -39,9 +48,13 @@ export function activerRaccourcis(actions) {
       else if (e.key === 'Delete' || e.key === 'Backspace') nom = 'suppr';
       else if (e.key === '?') nom = '?';
       else if (['r', 'l', 'm', 'b', 'c', 'a'].includes(touche)) nom = touche;
+      else if (touche === 'x') nom = 'x'; // X : Mon mix ↔ morceau de référence (onglet Mixage)
     }
-    if (!nom || !actions[nom]) return;
+    // Les raccourcis ajoutés ailleurs avec ajouterRaccourci() (ex. P pour le punch)
+    if (!nom && !e.ctrlKey && !e.metaKey && !e.altKey && ajoutes[touche]) nom = touche;
+    const action = nom && (actions[nom] ?? ajoutes[nom]);
+    if (!action) return;
     e.preventDefault(); // sinon Espace "clique" aussi sur le bouton qui a le focus, Ctrl+S ouvre "Enregistrer la page"…
-    actions[nom]();
+    action();
   });
 }

@@ -11,6 +11,10 @@
      - glisser vers une autre piste → le changer de piste
      - glisser un bord            → le raccourcir / rallonger
    L'en-tête se glisse vers le haut ou le bas pour réordonner les pistes.
+
+   MEILLEURE PRISE : le petit bouton ▾ à côté du choix de la prise déplie,
+   sous la piste, une ligne par prise enregistrée. On glisse sur une de ces
+   lignes pour prendre CE passage de CETTE prise (voir etat/comp.js).
    ===================================================================== */
 
 import { etat, modifier, notifier, selectionner } from '../etat/etat.js';
@@ -19,6 +23,7 @@ import { dessinerFormeOnde } from './forme-onde.js';
 import { demanderTexte, confirmer } from './dialogue.js';
 import { afficherMessage } from './messages.js';
 import { montrerEqInstru } from './onglets/effets.js';
+import { appliquerPassage, bornesPassage, compDe, couverture, estComp, NOM_COMP, passageSous, prisesSources } from '../etat/comp.js';
 
 const NOMS_PISTES = [
   { nom: 'Voix principale', role: 'lead' },
@@ -55,19 +60,28 @@ export function trouverClip(projet, clipId) {
   return null;
 }
 
+/** Vrai si la piste a de quoi faire une « meilleure prise » (au moins 2 prises, ou déjà un mélange). */
+function peutMelanger(piste) {
+  return prisesSources(piste).length >= 2 || Boolean(compDe(piste));
+}
+
 export class Pistes {
   constructor(timeline) {
     this.timeline = timeline;
     this.conteneur = document.getElementById('pistes');
     this.gesteEnCours = false; // pendant un glisser, on ne redessine pas tout
     this.pisteGlissee = null;
+    this.lanesOuvertes = new Set(); // pistes dont on montre toutes les prises (réglage d'écran, pas dans le projet)
   }
 
   rendre() {
     if (this.gesteEnCours) return;
     this.conteneur.innerHTML = '';
     this.conteneur.appendChild(this.rangeeInstru());
-    for (const piste of etat.projet.pistes) this.conteneur.appendChild(this.rangeePiste(piste));
+    for (const piste of etat.projet.pistes) {
+      this.conteneur.appendChild(this.rangeePiste(piste));
+      if (this.lanesOuvertes.has(piste.id) && peutMelanger(piste)) this.conteneur.append(...this.rangeesPrises(piste));
+    }
     this.conteneur.appendChild(this.rangeeAjout());
     // Les formes d'onde se dessinent une fois les éléments posés (on a besoin de leur taille)
     requestAnimationFrame(() => this.dessinerFormesOnde());
@@ -207,7 +221,7 @@ export class Pistes {
       piste.prises.forEach((prise, i) => {
         const option = document.createElement('option');
         option.value = prise.id;
-        option.textContent = `${prise.nom} (${i + 1}/${piste.prises.length})`;
+        option.textContent = estComp(prise) ? `★ ${prise.nom}` : `${prise.nom} (${i + 1}/${piste.prises.length})`;
         option.selected = prise.id === piste.priseActive;
         choix.appendChild(option);
       });
@@ -216,6 +230,27 @@ export class Pistes {
       }));
       choix.addEventListener('mousedown', (e) => e.stopPropagation());
       sous.appendChild(choix);
+      // Le bouton qui déplie toutes les prises sous la piste (pour faire la meilleure prise)
+      if (peutMelanger(piste)) {
+        const ouvert = this.lanesOuvertes.has(piste.id);
+        const lanes = document.createElement('button');
+        lanes.className = 'btn-piste btn-lanes';
+        lanes.textContent = ouvert ? '▴' : '▾';
+        lanes.setAttribute('aria-pressed', String(ouvert));
+        lanes.setAttribute('aria-label', ouvert ? 'Replier les prises' : 'Voir toutes les prises');
+        lanes.dataset.aide = 'Meilleure prise : montre toutes tes prises sous la piste. Glisse sur une prise pour prendre ce passage (une phrase, un mot…).';
+        lanes.addEventListener('mousedown', (e) => e.stopPropagation());
+        lanes.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (ouvert) this.lanesOuvertes.delete(piste.id);
+          else {
+            this.lanesOuvertes.add(piste.id);
+            afficherMessage('Glisse sur une prise pour prendre ce passage dans ta « Meilleure prise ». Un simple clic remplace la phrase sous la souris.', 'info', 7000);
+          }
+          this.rendre();
+        });
+        sous.appendChild(lanes);
+      }
     } else {
       const vide = document.createElement('span');
       vide.textContent = 'Aucune prise';
@@ -288,6 +323,125 @@ export class Pistes {
 
     rangee.append(entete, zone);
     return rangee;
+  }
+
+  /* ------------------- Les prises dépliées (meilleure prise) ------------------- */
+
+  /** Une ligne par prise enregistrée, sous la piste. */
+  rangeesPrises(piste) {
+    const comp = compDe(piste);
+    const lignes = [];
+    for (const prise of prisesSources(piste)) {
+      const rangee = document.createElement('div');
+      rangee.className = 'piste lane-prise';
+      rangee.dataset.lane = prise.id;
+
+      const entete = document.createElement('div');
+      entete.className = 'lane-entete';
+      if (prise.id === piste.priseActive) entete.classList.add('active');
+      const nom = document.createElement('span');
+      nom.className = 'lane-nom';
+      nom.textContent = prise.nom;
+      const ecouter = document.createElement('button');
+      ecouter.className = 'lane-ecouter';
+      ecouter.textContent = prise.id === piste.priseActive ? 'Écoutée' : 'Écouter';
+      ecouter.disabled = prise.id === piste.priseActive;
+      ecouter.dataset.aide = `Écouter « ${prise.nom} » en entier. Pour revenir au mélange, choisis « ★ ${NOM_COMP} » sous le nom de la piste.`;
+      ecouter.addEventListener('click', () => modifier('Changer de prise', (p) => {
+        const x = p.pistes.find((y) => y.id === piste.id);
+        if (x) x.priseActive = prise.id;
+      }));
+      entete.append(nom, ecouter);
+
+      const zone = document.createElement('div');
+      zone.className = 'piste-zone lane-zone';
+      zone.dataset.aide = `Glisse ici pour prendre ce passage de « ${prise.nom} ». Clic : prendre la phrase sous la souris. Alt : sans aimant.`;
+      for (const clip of prise.clips) {
+        const el = document.createElement('div');
+        el.className = 'clip clip-lane';
+        el.style.left = `${this.timeline.secVersX(clip.debut)}px`;
+        el.style.width = `${Math.max(4, this.timeline.secVersX(clip.duree))}px`;
+        el.style.borderColor = piste.couleur;
+        el.style.background = `${piste.couleur}14`;
+        el.appendChild(this.canvasOnde(piste.id, clip.bufferId, clip.offset, clip.duree, piste.couleur));
+        zone.appendChild(el);
+      }
+      // En surbrillance : les passages de cette prise qui sont dans la meilleure prise
+      for (const c of comp?.clips ?? []) {
+        if (c.source !== prise.id) continue;
+        const { debut, fin } = bornesPassage(c);
+        const bande = document.createElement('div');
+        bande.className = 'lane-utilise';
+        bande.style.left = `${this.timeline.secVersX(debut)}px`;
+        bande.style.width = `${Math.max(2, this.timeline.secVersX(fin - debut))}px`;
+        bande.style.borderColor = piste.couleur;
+        zone.appendChild(bande);
+      }
+      zone.addEventListener('mousedown', (e) => this.gesteLane(e, zone, piste, prise));
+      rangee.append(entete, zone);
+      lignes.push(rangee);
+    }
+    return lignes;
+  }
+
+  /** Glisser sur une prise dépliée = choisir un passage ; simple clic = la phrase sous la souris. */
+  gesteLane(e, zone, piste, prise) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const t = this.timeline;
+    const depart = t.secondesSousSouris(e, zone);
+    let passage = null;
+    let apercu = null;
+    this.gesteEnCours = true;
+
+    const bouger = (ev) => {
+      const actuel = t.secondesSousSouris(ev, zone);
+      if (!passage && Math.abs(t.secVersX(actuel - depart)) < 5) return;
+      const libre = ev.altKey; // Alt = placement libre, sans aimant
+      const debut = t.aimanter(Math.min(depart, actuel), { libre });
+      const fin = Math.max(t.aimanter(Math.max(depart, actuel), { libre }), debut + 0.05);
+      passage = { debut, fin };
+      if (!apercu) { apercu = document.createElement('div'); apercu.className = 'lane-apercu'; zone.appendChild(apercu); }
+      apercu.style.left = `${t.secVersX(debut)}px`;
+      apercu.style.width = `${t.secVersX(fin - debut)}px`;
+    };
+    const lacher = () => {
+      window.removeEventListener('mousemove', bouger);
+      window.removeEventListener('mouseup', lacher);
+      this.gesteEnCours = false;
+      apercu?.remove();
+      if (!passage) {
+        // Simple clic : on remplace la phrase (le passage entre deux raccords) qui est sous la souris
+        const reference = compDe(piste) ?? priseActive(piste);
+        passage = reference && passageSous(reference, depart);
+        if (!passage) {
+          afficherMessage('Rien à remplacer ici. Glisse sur la prise pour choisir le passage à prendre.');
+          return;
+        }
+      }
+      this.choisirPassage(piste, prise, passage.debut, passage.fin);
+    };
+    window.addEventListener('mousemove', bouger);
+    window.addEventListener('mouseup', lacher);
+  }
+
+  /** Met le passage [debut, fin] de « prise » dans la meilleure prise de la piste. */
+  choisirPassage(piste, prise, debut, fin) {
+    const present = couverture(prise, debut, fin);
+    if (present < 0.02) {
+      afficherMessage(`« ${prise.nom} » n'a pas de voix à cet endroit : rien n'a été changé.`);
+      return;
+    }
+    const premiereFois = !compDe(piste);
+    modifier(`Meilleure prise : un passage de ${prise.nom}`, (p) => {
+      const x = p.pistes.find((y) => y.id === piste.id);
+      if (x) appliquerPassage(x, prise.id, debut, fin);
+    });
+    if (present < fin - debut - 0.05) {
+      afficherMessage(`« ${prise.nom} » ne couvre pas tout ce passage : il y aura un blanc là où elle n'a rien.`, 'info', 6000);
+    } else if (premiereFois) {
+      afficherMessage(`« ★ ${NOM_COMP} » créée : c'est elle que tu entends maintenant. Tes prises d'origine ne sont pas modifiées.`, 'succes', 7000);
+    }
   }
 
   rangeeAjout() {

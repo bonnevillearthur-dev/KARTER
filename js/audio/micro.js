@@ -17,6 +17,7 @@
 
 import { obtenirContexte, obtenirSortie } from './moteur.js';
 import { creerChainePiste, creerBusEffets } from './graphe.js';
+import { preparerEffets } from './effets-pro.js';
 import { creerAnalyseur, publierAnalyseurRetour } from './spectre.js';
 import { etat, surChangement, pisteParId } from '../etat/etat.js';
 
@@ -48,8 +49,10 @@ const ENTREES_POSSIBLES = ['auto', '1', '2', 'les-deux'];
  * La PRISE, elle, est toujours enregistrée brute et recalée : ce réglage ne change que ce que tu entends.
  */
 export const MODES_RETOUR = ['effets', 'rapide', 'coupe'];
-// Le compresseur du navigateur "regarde en avance" de 6 ms pour ne rien laisser dépasser : il retarde le son d'autant
-const RETARD_COMPRESSEUR_MS = 6;
+// Le compresseur du navigateur "regarde en avance" de 6 ms pour ne rien laisser dépasser : il retarde le son d'autant.
+// Le compresseur pro de KARTER (effets-pro.js) n'ajoute aucun retard : 0 quand c'est lui qui sert.
+const RETARD_COMPRESSEUR_NAVIGATEUR_MS = 6;
+const retardCompresseurMs = () => (monitor?.chaine.noeuds.compresseur.sansRetard ? 0 : RETARD_COMPRESSEUR_NAVIGATEUR_MS);
 // L'autotune en direct relit le son avec ~12 ms de retard (voir worklets/autotune-worklet.js : 16 échantillons + une demi-fenêtre de 25 ms)
 const RETARD_AUTOTUNE_MS = 13;
 
@@ -214,6 +217,7 @@ export async function ouvrirMicro(appareil = reglagesMicro.appareil) {
   if (!workletCharge) {
     await ctx.audioWorklet.addModule(new URL('./worklets/enregistreur-worklet.js', import.meta.url));
     await chargerWorkletAutotune(ctx);
+    await preparerEffets(ctx); // le compresseur pro (sans retard) pour le retour casque
     workletCharge = true;
   }
 
@@ -583,7 +587,7 @@ function creerMonitor(ctx) {
   chaine.brancherBus(bus);
   sortie.connect(obtenirSortie());
 
-  // Un aiguillage autour du compresseur : il retarde le son de 6 ms (voir RETARD_COMPRESSEUR_MS).
+  // Un aiguillage autour du compresseur : celui du navigateur retarde le son de 6 ms (voir retardCompresseurMs).
   // Quand il ne sert à rien (effet éteint) ou en retour "rapide", la voix passe à côté.
   const n = chaine.noeuds;
   n.distSec.disconnect(n.compresseur);
@@ -628,7 +632,7 @@ function cheminRetour(piste) {
 export function retardRetour(piste) {
   const carteSon = Math.round(latenceTotale() * 1000);
   const c = cheminRetour(piste);
-  const effets = (c.compresseur ? RETARD_COMPRESSEUR_MS : 0) + (c.module ? RETARD_AUTOTUNE_MS : 0);
+  const effets = (c.compresseur ? retardCompresseurMs() : 0) + (c.module ? RETARD_AUTOTUNE_MS : 0);
   return { ms: carteSon + effets, carteSon, effets, mesure: Boolean(reglagesMicro.bilan?.latenceMs) };
 }
 

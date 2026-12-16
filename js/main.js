@@ -42,6 +42,8 @@ import { activerPlugins } from './audio/plugins.js';
 import { activerSauvegardeAuto, ouvrirDernierProjet, sauvegarderMaintenant } from './etat/sauvegarde.js';
 import { activerProjets, ouvrirProjetExemple } from './ui/projets.js';
 import { lancerTuto, tutoDejaVu } from './ui/tuto.js';
+import { activerPunch } from './ui/punch.js';
+import { basculerEcouteReference } from './audio/reference.js';
 
 // Raccourci pratique : $('btn-lecture') au lieu de document.getElementById('btn-lecture')
 const $ = (id) => document.getElementById(id);
@@ -75,6 +77,7 @@ activerProjets(transport);
 activerSauvegardeAuto();
 activerPlugins();
 const montage = actionsMontage(transport);
+activerPunch(); // bouton PUNCH + touche P : refaire seulement un passage
 const estActif = (id) => $(id).getAttribute('aria-pressed') === 'true';
 const enregistrement = new Enregistrement({
   transport,
@@ -310,6 +313,7 @@ activerRaccourcis({
     ? 'AVANT : tu entends la voix brute, sans aucun effet. Re-appuie sur A pour revenir.'
     : 'APRÈS : tu entends la voix avec tous ses effets.', 'info', 3000),
   suppr: montage.supprimer,
+  x: basculerEcouteReference, // Mon mix ↔ morceau de référence (onglet Mixage)
   'ctrl+d': montage.dupliquer,
   'ctrl+z': faireAnnuler,
   'ctrl+y': faireRetablir,

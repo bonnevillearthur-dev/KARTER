@@ -17,6 +17,9 @@
    │   └─ piste { nom, couleur, volume, pan, muet, solo, groupe, role, effets, autotune,
    │              prises [ { bufferId, nom, notes, clips [ { debut, offset, duree } ] } ],
    │              priseActive }
+   │      (une prise avec comp: true = la « Meilleure prise », faite de passages des autres
+   │       prises : ses clips ont un champ source = id de la prise d'où ils viennent,
+   │       voir etat/comp.js ; punch: true = prise faite en mode punch, voir audio/punch.js)
    ├─ marqueurs [ { nom, position, couleur } ]
    ├─ boucle { active, debut, fin }
    ├─ groupes { backs, adlibs }, master, ducking, automation
@@ -43,6 +46,8 @@ export function effetsParDefaut() {
     eq: { actif: true, coupeBas: 0, graves: 0, corps: 0, mediums: 0, presence: 0, aigus: 0 },
     // type : le caractère de l'effet (voir TYPES_COMPRESSEUR, TYPES_REVERB, TYPES_ECHO dans audio/graphe.js)
     compresseur: { actif: true, valeur: 45, type: 'naturel' },
+    // 2e compresseur, juste après le 1er ("compression en série") : souvent Punchy puis Doux
+    compresseur2: { actif: false, valeur: 30, type: 'doux' },
     reverb: { actif: true, valeur: 20, type: 'salle' },
     echo: { actif: false, valeur: 25, type: 'pointee' },
     distorsion: { actif: false, valeur: 35, mode: 'saturee' }, // 'saturee' ou 'radio'
@@ -117,6 +122,7 @@ export function nouvellePiste(nom, index = 0) {
     role: 'auto',       // 'auto' (deviné par Magie du morceau), 'lead', 'back' ou 'adlib' : voir ROLES_PISTE
     effets: effetsParDefaut(),
     autotune: autotuneParDefaut(),
+    niveauAuto: true,   // niveau d'entrée automatique (audio/niveau-prises.js)
     plugins: [],        // plugins web (WAM) : [{ id, url, nom, editeur, actif, etat }] → voir audio/plugins.js
     prises: [],
     priseActive: null,
@@ -143,6 +149,8 @@ export function nouveauProjet(nom = 'Nouveau projet') {
       eq: { graves: 0, mediums: 0, aigus: 0 },
       compresseur: { actif: false, valeur: 30 },
       mastering: false,
+      cible: 'equilibre',          // volume visé par le mastering : voir audio/mastering-reglages.js
+      reglagesMastering: null,     // ce que le mastering a décidé en écoutant le mix
     },
     ducking: { actif: false, valeur: 40 },
     automation: [],     // [{ id, pisteId, parametre: 'volume'|'reverb'|'echo', points: [{ t, v }] }]
@@ -173,6 +181,8 @@ export function completerProjet(projet) {
     piste.effets = complets;
     piste.autotune = { ...autotuneParDefaut(), ...(piste.autotune ?? {}) };
     if (!Array.isArray(piste.plugins)) piste.plugins = [];
+    // Projets d'avant le niveau automatique : éteint, pour ne pas changer leur son (Magie l'allume)
+    piste.niveauAuto ??= false;
     piste.role ??= piste.groupe === 'backs' ? 'back' : piste.groupe === 'adlibs' ? 'adlib' : 'auto';
   }
   return projet;

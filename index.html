@@ -83,6 +83,10 @@
         <button class="btn-bascule" id="btn-boucle" aria-pressed="false" aria-label="Boucle" data-aide="Boucle : rejoue un passage en continu, pratique pour refaire un couplet (L). Glisse sur la règle pour choisir le passage.">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg>
         </button>
+        <!-- Punch : refaire seulement un passage d'une prise (voir js/audio/punch.js) -->
+        <button class="btn-bascule" id="btn-punch" aria-pressed="false" aria-label="Punch : refaire un passage" data-aide="Punch (P) : refaire juste un passage (un mot raté…). Glisse sur la règle pour choisir la zone, puis REC : la musique repart une mesure avant, et seule la zone est remplacée.">
+          <span class="txt-bascule">PUNCH</span>
+        </button>
         <button class="btn-bascule" id="btn-retour" aria-pressed="true" aria-label="Retour casque" data-aide="Retour casque : t'entendre avec les effets pendant que tu enregistres">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1v-6h3zM3 19a2 2 0 002 2h1v-6H3z"/></svg>
         </button>
@@ -189,10 +193,12 @@
         <dt><kbd>Entrée</kbd></dt><dd>Stop (retour au début)</dd>
         <dt><kbd>R</kbd></dt><dd>Enregistrer / arrêter l'enregistrement</dd>
         <dt><kbd>L</kbd></dt><dd>Activer / couper la boucle</dd>
+        <dt><kbd>P</kbd></dt><dd>Punch : refaire seulement la zone choisie sur la règle</dd>
         <dt><kbd>M</kbd></dt><dd>Activer / couper le métronome</dd>
         <dt><kbd>B</kbd></dt><dd>Replier / déplier le navigateur</dd>
         <dt><kbd>C</kbd></dt><dd>Couper le morceau sélectionné à la tête de lecture</dd>
         <dt><kbd>A</kbd></dt><dd>Avant / Après : écouter la piste sans ses effets</dd>
+        <dt><kbd>X</kbd></dt><dd>Comparer : mon mix ↔ morceau de référence (onglet Mixage)</dd>
         <dt><kbd>Ctrl</kbd> + <kbd>D</kbd></dt><dd>Dupliquer le morceau sélectionné</dd>
         <dt><kbd>Suppr</kbd></dt><dd>Supprimer le morceau sélectionné</dd>
         <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>Annuler</dd>

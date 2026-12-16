@@ -12,6 +12,7 @@
 import { etat, modifier, surChangement } from '../etat/etat.js';
 import { dureeProjet, dureeMesure, dureeTemps, nouvelId } from '../etat/projet.js';
 import { Pistes } from './pistes.js';
+import { punch } from '../audio/punch.js';
 import { demanderTexte, confirmer } from './dialogue.js';
 
 const NOMS_MARQUEURS = ['Intro', 'Couplet 1', 'Refrain', 'Couplet 2', 'Refrain', 'Pont', 'Refrain', 'Outro'];
@@ -59,7 +60,7 @@ export class Timeline {
 
     surChangement((type, details) => {
       if (type === 'projet' && details?.leger) return; // simple réglage de son : rien à redessiner
-      if (['projet', 'charge', 'selection', 'buffers', 'traitement'].includes(type)) this.rendre();
+      if (['projet', 'charge', 'selection', 'buffers', 'traitement', 'punch'].includes(type)) this.rendre();
     });
     this.rendre();
   }
@@ -128,7 +129,9 @@ export class Timeline {
     const b = this.apercuBoucle ?? etat.projet.boucle;
     if (b.fin > b.debut) {
       const actif = this.apercuBoucle || etat.projet.boucle.active;
-      morceaux.push(`<div class="zone-boucle ${actif ? '' : 'inactive'}" style="left:${this.secVersX(b.debut)}px;width:${this.secVersX(b.fin - b.debut)}px"></div>`);
+      // En mode punch, la même zone devient « la zone à refaire » : on la montre en rouge
+      const classe = punch.actif ? 'punch' : (actif ? '' : 'inactive');
+      morceaux.push(`<div class="zone-boucle ${classe}" style="left:${this.secVersX(b.debut)}px;width:${this.secVersX(b.fin - b.debut)}px"></div>`);
     }
     morceaux.push('<div class="repere-tete" id="repere-tete"></div>');
     this.regleMesures.innerHTML = morceaux.join('');

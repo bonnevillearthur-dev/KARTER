@@ -8,6 +8,10 @@
       découpe (une prise par tour de boucle) et on l'ajoute à la piste.
    5. Relecture automatique : la prise se rejoue pour que tu l'écoutes.
 
+   MODE PUNCH (voir punch.js) : la lecture démarre une mesure avant la
+   zone choisie, s'arrête toute seule juste après, et seul le passage
+   chanté DANS la zone remplace l'ancien (rangé dans « Meilleure prise »).
+
    LA LATENCE, C'EST QUOI ?
    Le son met quelques millisecondes à sortir dans ton casque, et ta voix
    quelques millisecondes à entrer dans l'ordi. Sans correction, la voix
@@ -18,7 +22,9 @@
 import { reveillerAudio, obtenirContexte } from './moteur.js';
 import * as micro from './micro.js';
 import { etat, modifier, notifier, pisteParId, selectionner } from '../etat/etat.js';
-import { nouvelId } from '../etat/projet.js';
+import { nouvelId, priseActive } from '../etat/projet.js';
+import { appliquerPassage, NOM_COMP } from '../etat/comp.js';
+import { punch, zonePunch, preRoll, POST_ROLL } from './punch.js';
 import { afficherMessage } from '../ui/messages.js';
 import { ajouterPiste } from '../ui/pistes.js';
 
@@ -71,6 +77,19 @@ export class Enregistrement {
     etat.pisteArmee = piste.id;
     selectionner({ piste: piste.id });
 
+    // 1 bis. Mode punch : il faut une zone, et une prise à corriger
+    const zone = punch.actif ? zonePunch() : null;
+    if (punch.actif) {
+      if (!zone) {
+        afficherMessage('Punch : choisis d\'abord le passage à refaire en glissant sur la règle (les numéros de mesure).', 'info', 7000);
+        return;
+      }
+      if (!priseActive(piste)?.clips.length) {
+        afficherMessage(`Punch : « ${piste.nom} » n'a pas encore de prise à corriger. Éteins PUNCH et enregistre d'abord une prise entière.`, 'info', 7000);
+        return;
+      }
+    }
+
     // 2. Le micro
     const ctx = await reveillerAudio();
     if (!micro.microOuvert()) {
@@ -86,6 +105,8 @@ export class Enregistrement {
 
     // 3. Décompte puis départ
     if (t.enLecture) t.pause();
+    // Punch : on repart une mesure avant la zone (le "pré-roll") pour se mettre dans le rythme
+    if (zone) t.allerA(Math.max(0, zone.debut - preRoll()));
     const position = t.position();
     const dureeTemps = 60 / etat.projet.bpm;
     const decompte = this.decompteActif();
@@ -98,15 +119,26 @@ export class Enregistrement {
     const boucle = etat.projet.boucle;
     // Même règle que le transport (transport.js → surveiller) : si la tête est avant la fin de la
     // boucle, la lecture finira par tourner en rond dedans → une prise par tour
-    const enBoucle = boucle.active && boucle.fin - boucle.debut > 0.2 && position < boucle.fin;
-    this.enCours = { pisteId: piste.id, position, heureDepart, enBoucle, boucle: { ...boucle } };
+    // (en punch, la zone sert de zone à refaire : on ne tourne pas en rond)
+    const enBoucle = !zone && boucle.active && boucle.fin - boucle.debut > 0.2 && position < boucle.fin;
+    const encours = { pisteId: piste.id, position, heureDepart, enBoucle, boucle: { ...boucle }, punch: zone };
+    this.enCours = encours;
 
     micro.demarrerCapture();
     micro.reglerRetour(this.retourActif(), piste);
     t.sansFin = !enBoucle;
+    t.ignorerBoucle = Boolean(zone);
+    // Punch : dans la zone, on n'entend plus l'ancienne prise (seulement avant, pour se caler)
+    t.silencePunch = zone ? { pisteId: piste.id, debut: zone.debut, fin: zone.fin } : null;
     t.enregistre = true; // bloque les sauts (clic sur la règle…) pendant la prise
     await t.lecture(heureDepart);
     this.surEtat(true);
+
+    // Punch : arrêt automatique un peu après la fin de la zone
+    if (zone) {
+      const delai = (heureDepart + (zone.fin + POST_ROLL - position) - ctx.currentTime) * 1000;
+      this.minuterieFin = setTimeout(() => { if (this.enCours === encours) this.arreter(); }, Math.max(0, delai));
+    }
   }
 
   /** @param {{ relecture?: boolean }} options  relecture = réécouter la prise juste après */
@@ -121,6 +153,9 @@ export class Enregistrement {
     this.enCours = null;
     const t = this.transport;
     t.enregistre = false;
+    t.ignorerBoucle = false;
+    t.silencePunch = null;
+    clearTimeout(this.minuterieFin);
     const ctx = obtenirContexte();
     const heureArret = ctx.currentTime;
     t.pause();
@@ -147,6 +182,7 @@ export class Enregistrement {
       return;
     }
     const voix = echantillons.subarray(debut, fin);
+    if (encours.punch) { this.rangerPunch(encours, voix, sr, saturations, relecture); return; }
 
     // Découpage : en boucle, chaque tour devient une prise séparée
     const segments = [];
@@ -172,7 +208,7 @@ export class Enregistrement {
       if (!piste) { afficherMessage('La piste a été supprimée pendant l\'enregistrement et aucune piste ne peut être ajoutée : prise perdue.', 'erreur', 9000); return; }
       afficherMessage(`La piste d'origine a été supprimée : la prise est rangée sur « ${piste.nom} ».`, 'info', 7000);
     }
-    let numero = piste.prises.length;
+    let numero = piste.prises.filter((p) => !p.comp && !p.punch).length; // la meilleure prise et les punchs ne comptent pas
     const nouvelles = segments.map(({ donnees, position }) => {
       const buffer = ctx.createBuffer(1, donnees.length, sr);
       buffer.copyToChannel(donnees, 0);
@@ -211,6 +247,58 @@ export class Enregistrement {
     // Relecture automatique : on réécoute depuis le début de la prise
     if (!relecture) return;
     t.allerA(segments[indexActif].position);
+    t.lecture();
+  }
+
+  /**
+   * Fin d'un PUNCH : tout ce qui a été capté devient une prise « Punch N » (on la garde
+   * entière, pré-roll compris : tu pourras t'en resservir), puis SEULE la zone choisie
+   * remplace l'ancien passage dans la « Meilleure prise » (voir etat/comp.js).
+   */
+  rangerPunch(encours, voix, sr, saturations, relecture) {
+    const t = this.transport;
+    const ctx = obtenirContexte();
+    const { debut: zDebut, fin: zFin } = encours.punch;
+    const finVoix = encours.position + voix.length / sr;
+    if (finVoix < zDebut + 0.1) {
+      afficherMessage('Punch arrêté avant la zone à refaire : rien n\'a été remplacé.', 'info', 6000);
+      t.allerA(encours.position);
+      return;
+    }
+    const piste = pisteParId(encours.pisteId);
+    if (!piste) {
+      afficherMessage('La piste a été supprimée pendant le punch : rien n\'a été remplacé.', 'erreur', 8000);
+      return;
+    }
+
+    const buffer = ctx.createBuffer(1, voix.length, sr);
+    buffer.copyToChannel(voix, 0);
+    const bufferId = nouvelId('son');
+    etat.buffers.set(bufferId, buffer);
+    const nom = `Punch ${piste.prises.filter((p) => p.punch).length + 1}`;
+    const nouvelle = {
+      id: nouvelId('prise'),
+      nom,
+      bufferId,
+      notes: null,
+      punch: true, // marque : prise faite en mode punch (elle ne couvre qu'un passage)
+      clips: [{ id: nouvelId('clip'), bufferId, debut: encours.position, offset: 0, duree: buffer.duration, nom }],
+    };
+    // Si on a arrêté avant la fin de la zone, on ne remplace que ce qui a été chanté
+    const fin = Math.min(zFin, finVoix);
+    modifier('Punch : refaire un passage', (p) => {
+      const x = p.pistes.find((pp) => pp.id === piste.id);
+      x.prises.push(nouvelle);
+      appliquerPassage(x, nouvelle.id, zDebut, fin);
+    });
+    notifier('buffers');
+
+    afficherMessage(`Passage refait : il remplace l'ancien dans « ★ ${NOM_COMP} ». Ta version d'avant est toujours dans la liste des prises (sous le nom de la piste).`, 'succes', 8000);
+    if (saturations > 3) {
+      afficherMessage(`Attention : ta voix a saturé ${saturations} fois. Recule un peu du micro ou refais le test du micro pour baisser le niveau.`, 'erreur', 9000);
+    }
+    if (!relecture) return;
+    t.allerA(Math.max(0, zDebut - preRoll()));
     t.lecture();
   }
 

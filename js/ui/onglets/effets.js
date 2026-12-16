@@ -31,6 +31,7 @@ import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../cont
 import { demanderTexte } from '../dialogue.js';
 import { afficherMessage } from '../messages.js';
 import { blocPlugins } from '../plugins-ui.js';
+import { niveauVoix, NIVEAU_CIBLE } from '../../audio/niveau-prises.js';
 
 /** La description de chaque carte d'effet. */
 const CARTES = [
@@ -47,6 +48,8 @@ const CARTES = [
     aide: 'Graves = corps de la voix (trop = voix boueuse). Médiums = présence. Aigus = clarté et brillance.' },
   { cle: 'compresseur', nom: 'Voix régulière', terme: 'Compresseur · compressor', couleur: '#A78BFA',
     aide: 'Rapproche les passages faibles et forts : la voix reste bien devant l\'instru, sans « trous ». Choisis son caractère en dessous : Naturel, Doux, Punchy ou Écrasé.' },
+  { cle: 'compresseur2', nom: 'Deuxième compresseur', terme: 'Compression en série · serial compression', couleur: '#A78BFA',
+    aide: 'Le truc des studios : deux compresseurs qui travaillent un peu chacun plutôt qu\'un seul poussé à fond. Exemple : le 1er en Punchy (il attrape les pics), celui-ci en Doux (il lisse). La voix est tenue et reste naturelle. Commence bas (20-30).' },
 
   { section: 'Espace' },
   { cle: 'reverb', nom: 'Effet de salle', terme: 'Réverb · reverb', couleur: '#5CD6A5',
@@ -145,7 +148,7 @@ function carteEffet(piste, carte) {
     reglages.appendChild(creerEgaliseur(piste.effets.eq, (p) => p.pistes.find((y) => y.id === piste.id)?.effets.eq ?? null,
       undefined, { spectre: () => analyseurPour(piste.id), couleur: piste.couleur }));
   }
-  const TYPES = { compresseur: TYPES_COMPRESSEUR, reverb: TYPES_REVERB, echo: TYPES_ECHO }[carte.cle];
+  const TYPES = { compresseur: TYPES_COMPRESSEUR, compresseur2: TYPES_COMPRESSEUR, reverb: TYPES_REVERB, echo: TYPES_ECHO }[carte.cle];
   if (TYPES) {
     // Le type : même bouton d'intensité, mais un autre caractère
     const options = Object.entries(TYPES).map(([valeur, t]) => ({ valeur, texte: t.texte, aide: t.aide }));
@@ -421,6 +424,30 @@ function panneauInstru(instru) {
   return zone;
 }
 
+/**
+ * "Niveau d'entrée automatique" (audio/niveau-prises.js) : la prise est ramenée
+ * au niveau standard avant les effets. On affiche de combien on la monte.
+ */
+function ligneNiveauAuto(piste) {
+  const ligne = document.createElement('label');
+  ligne.className = 'grand-interrupteur niveau-auto';
+  ligne.style.fontSize = '12px';
+  const prise = priseActive(piste);
+  const brut = prise ? etat.buffers.get(prise.bufferId) : null;
+  let detail = '';
+  if (brut) {
+    const { voixDb, gainDb } = niveauVoix(brut);
+    detail = ` · ta prise : ${voixDb.toFixed(0)} dB → ${piste.niveauAuto ? `${NIVEAU_CIBLE} dB (${gainDb >= 0 ? '+' : ''}${gainDb.toFixed(1)} dB)` : 'inchangée'}`;
+    if (voixDb < -30) detail += ' — enregistrée trop bas : monte le GAIN de ta carte son';
+  }
+  ligne.dataset.aide = 'Ramène chaque prise au même niveau AVANT les effets (comme un ingénieur du son) : le compresseur et les autres effets réagissent toujours pareil, même si tu as enregistré trop bas ou trop fort. Le son enregistré n\'est pas modifié. Conseillé.';
+  ligne.append(interrupteur(Boolean(piste.niveauAuto), 'Niveau d\'entrée automatique', (actif) => modifier(`Niveau automatique ${actif ? 'allumé' : 'éteint'}`, (p) => {
+    const x = p.pistes.find((pp) => pp.id === piste.id);
+    if (x) x.niveauAuto = actif;
+  })), document.createTextNode(`Niveau d'entrée automatique${detail}`));
+  return ligne;
+}
+
 export const ongletEffets = {
   rendre(conteneur) {
     const piste = pisteSelectionnee();
@@ -438,6 +465,7 @@ export const ongletEffets = {
     }
     conteneur.appendChild(choixCible(piste, false));
     conteneur.appendChild(barrePrereglages(piste));
+    conteneur.appendChild(ligneNiveauAuto(piste));
     const grille = document.createElement('div');
     grille.className = 'fx-grille';
     for (const carte of CARTES) {

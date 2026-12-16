@@ -185,12 +185,29 @@ export async function listerProjets() {
   }
 }
 
+/**
+ * Ce qu'on sait déjà de chaque son enregistré : id → { id, nom, date } si c'est
+ * une instru, null sinon. Un son ne change jamais une fois écrit : on ne le lit
+ * qu'UNE fois (avant, on relisait TOUS les sons, voix comprises, à chaque
+ * rafraîchissement de la liste : des centaines de Mo quand on a beaucoup de projets).
+ */
+const infosSons = new Map();
+
 /** Les instrus déjà importées (dans tous les projets). */
 export async function listerInstrus() {
   try {
-    const sons = await requete('sons', 'readonly', (m) => m.getAll());
+    const ids = await requete('sons', 'readonly', (m) => m.getAllKeys());
+    const presents = new Set(ids ?? []);
+    for (const id of [...infosSons.keys()]) if (!presents.has(id)) infosSons.delete(id); // sons supprimés
+    for (const id of presents) {
+      if (infosSons.has(id)) continue;
+      const s = await requete('sons', 'readonly', (m) => m.get(id));
+      infosSons.set(id, s?.instru && s.fichier ? { id: s.id, nom: s.fichier.nom, date: s.date ?? 0 } : null);
+    }
     const vues = new Map();
-    for (const s of sons ?? []) if (s.instru && s.fichier && !vues.has(s.fichier.nom)) vues.set(s.fichier.nom, { id: s.id, nom: s.fichier.nom, date: s.date ?? 0 });
+    for (const info of infosSons.values()) {
+      if (info && (!vues.has(info.nom) || vues.get(info.nom).date < info.date)) vues.set(info.nom, info);
+    }
     return [...vues.values()].sort((a, b) => b.date - a.date);
   } catch {
     return [];

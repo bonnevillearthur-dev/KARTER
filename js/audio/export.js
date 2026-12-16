@@ -21,6 +21,8 @@ import { construireGraphe, TYPES_REVERB, TYPES_ECHO } from './graphe.js';
 import { sonsDuProjet } from './sons.js';
 import { attendreTraitements } from './prises-traitees.js';
 import { memoriserReglages, preparerPluginsHorsLigne } from './plugins.js';
+import { preparerEffets } from './effets-pro.js';
+import { regler as reglerMastering, masteringAJour } from './mastering.js';
 import { encoderWav, encoderMp3, creerZip, telecharger, nomDeFichier } from './formats.js';
 
 /**
@@ -87,6 +89,7 @@ export async function rendreMix(o) {
   // Plugins web : on relit leurs réglages actuels, puis on en fait des copies pour ce moteur-ci
   await memoriserReglages();
   const racks = await preparerPluginsHorsLigne(ctx, projet, o.pistesSeules ?? null);
+  await preparerEffets(ctx); // le compresseur et la réverb plaque, comme en lecture
   construireGraphe(ctx, ctx.destination, projet, sonsDuProjet(), {
     racks: (id) => racks.get(id) ?? null,
     position: o.debut, heure: 0, fin: o.fin,
@@ -137,10 +140,18 @@ async function encoder(buffer, reglages, surProgression) {
 export async function exporterMorceau(reglages, etape) {
   etape('Préparation des effets…', 0.02);
   await attendreTraitements();
+  // Mastering : si le mix a changé depuis qu'il l'a écouté, il le réécoute (le volume final tombe juste)
+  const mastering = etat.projet.master.mastering;
+  let debut = 0.05;
+  if (mastering && !masteringAJour()) {
+    await reglerMastering((texte, f) => etape(texte, 0.05 + f * 0.4));
+    debut = 0.45;
+  }
   const plage = plageExport(reglages.zone, reglages.passage);
-  etape('Calcul du mix…', 0.05);
-  const buffer = await rendreMix({ ...plage, surProgression: (f) => etape('Calcul du mix…', 0.05 + f * 0.6) });
-  if (reglages.normaliser) normaliser(buffer);
+  etape('Calcul du mix…', debut);
+  const buffer = await rendreMix({ ...plage, surProgression: (f) => etape('Calcul du mix…', debut + f * (0.7 - debut)) });
+  // Avec le mastering, le volume est déjà réglé au plus juste : "normaliser" le dérèglerait
+  if (reglages.normaliser && !mastering) normaliser(buffer);
   etape(reglages.format === 'mp3' ? 'Encodage MP3…' : 'Écriture du WAV…', 0.7);
   const { blob, extension } = await encoder(buffer, reglages, (f) => etape('Encodage MP3…', 0.7 + f * 0.28));
   const nom = `${nomDeFichier(reglages.titre || etat.projet.nom)}${reglages.zone !== 'tout' ? ' (extrait)' : ''}.${extension}`;

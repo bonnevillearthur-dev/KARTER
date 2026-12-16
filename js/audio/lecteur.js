@@ -65,7 +65,7 @@ export class Lecteur {
 
     const ancien = this.graphe;
     this.graphe = construireGraphe(ctx, obtenirSortie(), projetEcoute(), sonsDuProjet({ ecoute: true }),
-      { position, heure, analyse: true, racks: rackLecture });
+      { position, heure, analyse: true, racks: rackLecture, silence: t.silencePunch ?? null });
     publierAnalyseursLecture(this.graphe.analyseurs); // pour voir le son en direct dans l'égaliseur
     this.signature = this.calculerSignature();
     // L'ancien graphe s'arrête pile quand le nouveau démarre : aucun trou

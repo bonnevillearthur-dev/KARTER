@@ -53,6 +53,8 @@ export function sonsDuProjet({ ecoute = false } = {}) {
       if (ecoute && etat.comparaison === piste.id) return etat.buffers.get(clip.bufferId) ?? null;
       return fournisseurTraite(piste, clip.bufferId) ?? etat.buffers.get(clip.bufferId) ?? null;
     },
+    /** Le son enregistré tel quel (pour mesurer son niveau, voir niveau-prises.js) */
+    brut: (clip) => etat.buffers.get(clip.bufferId) ?? null,
     ducking: fournisseurDucking(),
     presence: fournisseurPresence(), // 0 = pas de voix, 1 = voix là (pour le creux de l'instru)
   };

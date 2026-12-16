@@ -10,7 +10,7 @@
    Schéma pour UNE piste de voix :
 
    [morceaux de voix] → égaliseur (coupe-bas + 5 bandes) → distorsion/radio
-        → compresseur (4 types) → [plugins web] → panoramique → volume → automation ──┬──────────────► groupe ou master
+        → compresseur (4 types) → 2e compresseur → [plugins web] → panoramique → volume → automation ──┬──────────────► groupe ou master
                                                        ├──► envoi écho ──► [écho de la piste, 5 types] ──┘
                                                        └──► envoi réverb ──► [réverb commune du type choisi]
 
@@ -18,12 +18,15 @@
    L'INSTRU : égaliseur → volume → creux (la place de la voix) → ducking → master
 
    [pistes + instru + réverb + écho] → égaliseur master → compresseur master
-        → mastering (compression + limiteur) → volume général → sortie
+        → mastering (égaliseur correcteur + compression + limiteur) → volume général → sortie
    ===================================================================== */
 
 import { pisteAudible, priseActive, dureeTemps } from '../etat/projet.js';
 import { BANDES_EQ, gainBande, frequenceCoupeBas } from './bandes-eq.js';
 import { creerAnalyseur } from './spectre.js';
+import { creerCompresseur, creerReverbPlaque, creerLimiteur } from './effets-pro.js';
+import { reglagesMasteringActuels } from './mastering-reglages.js';
+import { gainNiveau } from './niveau-prises.js';
 
 const LISSAGE = 0.02; // les réglages changent en 20 ms : évite les "clics" quand on tourne un bouton
 
@@ -69,20 +72,34 @@ export const TYPES_ECHO = {
 
 /** Les TYPES de réverb (des "pièces" différentes). */
 export const TYPES_REVERB = {
-  piece: { texte: 'Petite pièce', aide: 'Courte et discrète : la voix reste devant, juste un peu d\'air. Parfait pour le rap.', duree: 0.8, fermeture: 0.5 },
-  salle: { texte: 'Salle', aide: 'L\'effet de salle classique, polyvalent.', duree: 2.2, fermeture: 0.6 },
-  plaque: { texte: 'Plaque', aide: 'Brillante et dense, la réverb des voix de studio : idéale pour le chant.', duree: 1.6, fermeture: 0.25 },
-  cathedrale: { texte: 'Cathédrale', aide: 'Très longue et sombre : effet planant, à doser avec soin.', duree: 4.5, fermeture: 0.7 },
+  // duree / fermeture : l'ancienne réverb (secours) ; plaque : la réverb Dattorro (effets-pro.js),
+  // "niveau" mesuré pour sonner aussi fort que l'ancienne
+  piece: { texte: 'Petite pièce', aide: 'Courte et discrète : la voix reste devant, juste un peu d\'air. Parfait pour le rap.', duree: 0.8, fermeture: 0.5,
+    plaque: { taille: 0.42, rt60: 0.55, amorti: 0.45, bande: 0.7, predelai: 0.006, niveau: 0.18 } },
+  salle: { texte: 'Salle', aide: 'L\'effet de salle classique, polyvalent.', duree: 2.2, fermeture: 0.6,
+    plaque: { taille: 0.9, rt60: 1.6, amorti: 0.4, bande: 0.65, predelai: 0.02, niveau: 0.3 } },
+  plaque: { texte: 'Plaque', aide: 'Brillante et dense, la réverb des voix de studio : idéale pour le chant.', duree: 1.6, fermeture: 0.25,
+    plaque: { taille: 0.72, rt60: 1.3, amorti: 0.12, bande: 0.92, predelai: 0.012, niveau: 0.19 } },
+  cathedrale: { texte: 'Cathédrale', aide: 'Très longue et sombre : effet planant, à doser avec soin.', duree: 4.5, fermeture: 0.7,
+    plaque: { taille: 1, rt60: 3.6, amorti: 0.55, bande: 0.55, predelai: 0.04, niveau: 0.42 } },
 };
 
-/** Courbe de saturation : plus "quantite" est grand, plus le son est écrasé. */
+/**
+ * Courbe de saturation, façon lampe / bande magnétique : plus "quantite" est
+ * grand, plus le son est poussé. La forme "tanh" arrondit les crêtes en douceur,
+ * et une légère dissymétrie ajoute des harmoniques paires (le côté chaud des
+ * lampes) au lieu du grésillement des saturations numériques.
+ */
 function courbeDistorsion(quantite) {
-  const k = 1 + quantite * 0.5;
-  const n = 2048;
+  const pousse = 1 + quantite * 0.15;  // 1 (presque propre) à 16 (très saturé)
+  const chaleur = 0.25;                // dissymétrie : harmoniques paires
+  const volume = 1 / (1 + 0.05 * (1 + quantite * 0.5)); // même volume qu'avant
+  const n = 4096;
   const courbe = new Float32Array(n);
+  const zero = Math.tanh(chaleur);     // on retire le décalage : 0 donne 0
   for (let i = 0; i < n; i++) {
     const x = (i / (n - 1)) * 2 - 1;
-    courbe[i] = ((1 + k) * x) / (1 + k * Math.abs(x)) / (1 + k * 0.05);
+    courbe[i] = (Math.tanh(pousse * x + chaleur) - zero) * volume;
   }
   return courbe;
 }
@@ -164,8 +181,10 @@ export function creerChainePiste(ctx) {
     distPasseHaut: ctx.createBiquadFilter(),
     distPasseBas: ctx.createBiquadFilter(),
     distHumide: ctx.createGain(),
-    compresseur: ctx.createDynamicsCompressor(),
+    compresseur: creerCompresseur(ctx), // effets-pro.js (secours : celui du navigateur)
     compensation: ctx.createGain(),
+    compresseur2: creerCompresseur(ctx), // le 2e compresseur (compression en série)
+    compensation2: ctx.createGain(),
     inserts: ctx.createGain(), // ici se branchent les plugins web (voir plugins.js)
     pan: ctx.createStereoPanner(),
     volume: ctx.createGain(),
@@ -204,7 +223,7 @@ export function creerChainePiste(ctx) {
   n.entree.connect(n.coupeBas).connect(n.graves).connect(n.corps).connect(n.mediums).connect(n.presence).connect(n.aigus);
   n.aigus.connect(n.distSec).connect(n.compresseur);
   n.aigus.connect(n.distSaturation).connect(n.distPasseHaut).connect(n.distPasseBas).connect(n.distHumide).connect(n.compresseur);
-  n.compresseur.connect(n.compensation).connect(n.inserts);
+  n.compresseur.connect(n.compensation).connect(n.compresseur2).connect(n.compensation2).connect(n.inserts);
   n.inserts.connect(n.pan).connect(n.volume).connect(n.autoVolume).connect(n.sortie);
   n.autoVolume.connect(n.envoiReverb).connect(n.autoReverb); // → réverb commune (branchée par brancherBus)
   n.autoVolume.connect(n.envoiEcho).connect(n.autoEcho).connect(n.echoA);
@@ -265,6 +284,20 @@ export function creerChainePiste(ctx) {
     regler(n.compresseur.attack, c.attaque);
     regler(n.compresseur.release, c.relache);
     regler(n.compresseur.knee, c.genou);
+    if (n.compresseur.opto) regler(n.compresseur.opto, e.compresseur.type === 'doux' ? 1 : 0);
+
+    // 2e compresseur : même principe, juste après le 1er. Les studios en mettent souvent deux
+    // qui travaillent un peu chacun (un rapide pour les pics, un doux pour lisser) : la voix
+    // est tenue sans le son "écrasé" d'un seul compresseur poussé à fond.
+    const e2 = e.compresseur2 ?? { actif: false, valeur: 0, type: 'doux' };
+    const c2 = parametresCompresseur(e2.valeur, e2.type);
+    regler(n.compresseur2.threshold, e2.actif ? c2.seuil : 0);
+    regler(n.compresseur2.ratio, e2.actif ? c2.ratio : 1);
+    regler(n.compensation2.gain, e2.actif ? c2.compensation : 1);
+    regler(n.compresseur2.attack, c2.attaque);
+    regler(n.compresseur2.release, c2.relache);
+    regler(n.compresseur2.knee, c2.genou);
+    if (n.compresseur2.opto) regler(n.compresseur2.opto, e2.type === 'doux' ? 1 : 0);
 
     regler(n.pan.pan, piste.pan, ctx);
     regler(n.volume.gain, gainVolume, ctx);
@@ -315,10 +348,15 @@ export function creerBusEffets(ctx, sortie) {
   const reverbs = new Map();
   function reverb(type) {
     if (!reverbs.has(type)) {
-      const convolution = ctx.createConvolver();
-      convolution.buffer = reponseReverb(ctx, type);
-      convolution.connect(sortie);
-      reverbs.set(type, convolution);
+      const t = TYPES_REVERB[type] ?? TYPES_REVERB.salle;
+      // La réverb plaque (Dattorro) si elle est chargée, sinon l'ancienne (une "réponse" de bruit)
+      let reverb = creerReverbPlaque(ctx, t.plaque);
+      if (!reverb) {
+        reverb = ctx.createConvolver();
+        reverb.buffer = reponseReverb(ctx, type);
+      }
+      reverb.connect(sortie);
+      reverbs.set(type, reverb);
     }
     return reverbs.get(type);
   }
@@ -342,7 +380,7 @@ export function creerBusEffets(ctx, sortie) {
  *   analyse : ajoute un analyseur de spectre après chaque égaliseur (pour l'écran, en lecture seulement)
  */
 export function construireGraphe(ctx, destination, projet, sons, options) {
-  const { position, heure, fin = Infinity, pistesSeules = null, avecInstru = true, sansMaster = false, analyse = false, racks = null } = options;
+  const { position, heure, fin = Infinity, pistesSeules = null, avecInstru = true, sansMaster = false, analyse = false, racks = null, silence = null } = options;
   const racksBranches = []; // [rack, chaîne] : à débrancher quand ce graphe s'arrête
   const analyseurs = new Map(); // 'instru' ou id de piste → AnalyserNode
   const sources = [];
@@ -353,24 +391,33 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     graves: ctx.createBiquadFilter(),
     mediums: ctx.createBiquadFilter(),
     aigus: ctx.createBiquadFilter(),
-    compresseur: ctx.createDynamicsCompressor(),
+    compresseur: creerCompresseur(ctx),
     compensation: ctx.createGain(),
-    masteringComp: ctx.createDynamicsCompressor(),
+    // Mastering (mastering.js règle tout d'après l'écoute du mix) :
+    // égaliseur correcteur → compresseur "colle" → volume → limiteur
+    mGraves: ctx.createBiquadFilter(),
+    mMediums: ctx.createBiquadFilter(),
+    mAigus: ctx.createBiquadFilter(),
+    masteringComp: creerCompresseur(ctx),
     masteringGain: ctx.createGain(),
-    limiteur: ctx.createDynamicsCompressor(),
+    limiteur: creerLimiteur(ctx),
     volume: ctx.createGain(),
   };
   m.graves.type = 'lowshelf'; m.graves.frequency.value = 120;
   m.mediums.type = 'peaking'; m.mediums.frequency.value = 1000; m.mediums.Q.value = 0.7;
   m.aigus.type = 'highshelf'; m.aigus.frequency.value = 8000;
   m.compresseur.attack.value = 0.02; m.compresseur.release.value = 0.25;
-  m.masteringComp.attack.value = 0.02; m.masteringComp.release.value = 0.25; m.masteringComp.knee.value = 8;
-  m.limiteur.knee.value = 0; m.limiteur.attack.value = 0.001; m.limiteur.release.value = 0.06;
+  m.mGraves.type = 'lowshelf'; m.mGraves.frequency.value = 150;
+  m.mMediums.type = 'peaking'; m.mMediums.frequency.value = 1500; m.mMediums.Q.value = 0.8;
+  m.mAigus.type = 'highshelf'; m.mAigus.frequency.value = 6000;
+  // Compresseur "colle" : lent et doux, il soude la voix et l'instru sans les écraser
+  m.masteringComp.attack.value = 0.03; m.masteringComp.release.value = 0.2; m.masteringComp.knee.value = 8;
 
   if (sansMaster) {
     m.entree.connect(destination);
   } else {
     m.entree.connect(m.graves).connect(m.mediums).connect(m.aigus).connect(m.compresseur).connect(m.compensation)
+      .connect(m.mGraves).connect(m.mMediums).connect(m.mAigus)
       .connect(m.masteringComp).connect(m.masteringGain).connect(m.limiteur).connect(m.volume).connect(destination);
   }
 
@@ -443,6 +490,23 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     if (rack) { chaine.brancherRack(rack); racksBranches.push([rack, chaine]); }
     if (analyse) { const a = creerAnalyseur(ctx); chaine.noeuds.aigus.connect(a); analyseurs.set(piste.id, a); }
 
+    // Punch (options.silence) : l'ancienne prise se tait dans la zone qu'on est en train de refaire
+    let entreeClips = chaine.entree;
+    if (silence && silence.pisteId === piste.id) {
+      const muet = ctx.createGain();
+      muet.connect(chaine.entree);
+      entreeClips = muet;
+      const tDebut = heure + (silence.debut - position), tFin = heure + (silence.fin - position);
+      if (tDebut > heure + 0.02) {
+        muet.gain.setValueAtTime(1, tDebut - 0.015);
+        muet.gain.linearRampToValueAtTime(0, tDebut);
+      } else muet.gain.setValueAtTime(0, heure);
+      if (tFin > heure) {
+        muet.gain.setValueAtTime(0, tFin);
+        muet.gain.linearRampToValueAtTime(1, tFin + 0.015);
+      }
+    }
+
     const prise = priseActive(piste);
     for (const clip of prise?.clips ?? []) {
       const buffer = sons.clip(piste, clip);
@@ -455,15 +519,27 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
       const duree = finClip - Math.max(debutClip, position);
       if (duree <= 0.005 || clip.offset + decalage >= buffer.duration) continue;
 
-      // Petit fondu de 5 ms au début et à la fin de chaque morceau : pas de "clic"
+      // Petit fondu de 5 ms au début et à la fin de chaque morceau : pas de "clic".
+      // Le "niveau d'entrée automatique" (niveau-prises.js) ramène la prise au niveau standard.
+      const niveau = gainNiveau(piste, sons.brut?.(clip) ?? buffer);
       const src = ctx.createBufferSource();
       const fondu = ctx.createGain();
       src.buffer = buffer;
-      src.connect(fondu).connect(chaine.entree);
-      fondu.gain.setValueAtTime(0, quand);
-      fondu.gain.linearRampToValueAtTime(1, quand + 0.005);
-      fondu.gain.setValueAtTime(1, Math.max(quand + 0.005, quand + duree - 0.005));
-      fondu.gain.linearRampToValueAtTime(0, quand + duree);
+      src.connect(fondu).connect(entreeClips);
+      // Aux raccords de la "Meilleure prise" (etat/comp.js), le fondu est plus long (15 ms) et
+      // "à puissance constante" (courbes sinus / cosinus) : le volume ne creuse pas au raccord.
+      const longFondu = (x) => (x > 0.006 ? x : 0.005);
+      const fEntree = decalage > 0 ? 0.005 : Math.min(duree / 2, longFondu(clip.fonduDebut ?? clip.debordDebut ?? 0));
+      const fSortie = Math.min(duree / 2, longFondu(clip.fonduFin ?? clip.debordFin ?? 0));
+      const courbe = (monte) => Float32Array.from({ length: 32 }, (_, k) => niveau * Math.sin((monte ? k : 31 - k) / 31 * Math.PI / 2));
+      if (fEntree > 0.006) fondu.gain.setValueCurveAtTime(courbe(true), quand, fEntree);
+      else { fondu.gain.setValueAtTime(0, quand); fondu.gain.linearRampToValueAtTime(niveau, quand + fEntree); }
+      // (une courbe ne doit croiser aucun autre événement : on ne pose le "palier" que pour la rampe simple)
+      if (fSortie > 0.006) fondu.gain.setValueCurveAtTime(courbe(false), quand + duree - fSortie, fSortie);
+      else {
+        fondu.gain.setValueAtTime(niveau, Math.max(quand + fEntree, quand + duree - fSortie));
+        fondu.gain.linearRampToValueAtTime(0, quand + duree);
+      }
       src.start(quand, clip.offset + decalage, duree);
       sources.push(src);
     }
@@ -531,13 +607,22 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     r(m.compresseur.threshold, p.master.compresseur.actif ? c.seuil : 0);
     r(m.compresseur.ratio, p.master.compresseur.actif ? c.ratio : 1);
     r(m.compensation.gain, p.master.compresseur.actif ? c.compensation : 1);
-    // Mastering automatique : compression douce + gain + limiteur (le son est plus fort sans saturer)
-    const mastering = p.master.mastering;
-    r(m.masteringComp.threshold, mastering ? -18 : 0);
-    r(m.masteringComp.ratio, mastering ? 2.5 : 1);
-    r(m.masteringGain.gain, mastering ? 1.9 : 1);
-    r(m.limiteur.threshold, mastering ? -1.2 : 0);
-    r(m.limiteur.ratio, mastering ? 20 : 1);
+    // Mastering automatique (réglé par mastering.js d'après l'écoute du mix)
+    const rg = p.master.mastering ? reglagesMasteringActuels(p) : null;
+    r(m.mGraves.gain, rg ? rg.eq.graves : 0);
+    r(m.mMediums.gain, rg ? rg.eq.mediums : 0);
+    r(m.mAigus.gain, rg ? rg.eq.aigus : 0);
+    r(m.masteringComp.threshold, rg ? rg.seuil : 0);
+    r(m.masteringComp.ratio, rg ? rg.ratio : 1);
+    r(m.masteringGain.gain, rg ? Math.pow(10, rg.gainDb / 20) : 1);
+    // Le limiteur reste toujours branché : sans mastering, il évite juste la saturation au-delà de 0 dB
+    const plafondDb = rg ? rg.plafondDb : 0;
+    if (m.limiteur.plafond) {
+      r(m.limiteur.plafond, Math.pow(10, plafondDb / 20));
+    } else {
+      r(m.limiteur.threshold, rg ? plafondDb - 0.3 : 0);
+      r(m.limiteur.ratio, rg ? 20 : 1);
+    }
     r(m.volume.gain, p.master.volume);
   }
 

@@ -27,6 +27,50 @@ import { etat, modifier, pisteSelectionnee } from '../etat/etat.js';
 import { effetsParDefaut, autotuneParDefaut, priseActive } from '../etat/projet.js';
 import { demanderCalcul } from './traitement.js';
 import { fft, fenetreHann } from '../dsp/fft.js';
+import { regler as reglerMastering } from './mastering.js';
+import { niveauVoix } from './niveau-prises.js';
+import { rendreMix } from './export.js';
+import { attendreTraitements } from './prises-traitees.js';
+import { mesurerLufs } from '../dsp/lufs.js';
+
+/**
+ * De combien la voix principale doit être plus forte que l'instru (en LU, mesure
+ * "LUFS" : le volume tel que l'oreille le perçoit). En rap la voix passe devant ;
+ * en chant elle se fond un peu plus dans la musique.
+ */
+const VOIX_SUR_INSTRU = { rap: 1, chant: 0 };
+
+/**
+ * Le "calage à l'oreille" : on CALCULE la voix avec tous ses effets (compresseur,
+ * réverb…) et l'instru, sur le passage où la voix chante, on mesure leur volume
+ * perçu (LUFS) et on corrige le volume des pistes pour obtenir l'écart voulu.
+ * (Avant, on devinait d'après la prise brute : les effets changeaient tout.)
+ * Les pistes de `ids` bougent ensemble, pour garder l'équilibre entre elles.
+ * Renvoie l'écart corrigé (en dB), ou null si on n'a pas pu mesurer.
+ */
+async function calerSurInstru(lead, ids, ecartVoulu) {
+  const projet = etat.projet;
+  if (!projet.instru) return null;
+  await attendreTraitements();
+  const clips = priseActive(lead)?.clips ?? [];
+  if (!clips.length) return null;
+  const debut = Math.min(...clips.map((c) => c.debut));
+  const fin = Math.max(...clips.map((c) => c.debut + c.duree));
+  if (fin - debut < 1) return null;
+  const voix = mesurerLufs(await rendreMix({ debut, fin, queue: 0, pistesSeules: new Set([lead.id]), avecInstru: false, sansMaster: true }), { picVrai: false }).integre;
+  const instru = mesurerLufs(await rendreMix({ debut, fin, queue: 0, pistesSeules: new Set(), avecInstru: true, sansMaster: true }), { picVrai: false }).integre;
+  if (!Number.isFinite(voix) || !Number.isFinite(instru)) return null;
+  const correction = borner(ecartVoulu - (voix - instru), -18, 12);
+  if (Math.abs(correction) < 0.3) return 0;
+  const facteur = dbVersGain(correction);
+  modifier('Magie : voix calée sur l\'instru', (p) => {
+    for (const id of ids) {
+      const x = p.pistes.find((pp) => pp.id === id);
+      if (x) x.volume = Math.round(borner(x.volume * facteur, 0.05, 1.5) * 100) / 100;
+    }
+  }, { historique: false }); // fait partie de la même action "Magie" pour Annuler
+  return correction;
+}
 
 const TRANCHE = 0.05; // on découpe le son en tranches de 50 ms
 
@@ -188,6 +232,8 @@ export async function analyserPourMagie(prise, projet) {
     bruitDb, voixDb, snr: voixDb - bruitDb, bruitMesurable, dynamique,
     saturee: saturations > 3, trop_faible: voixDb < -35, pic,
     timbre, chant, partTenue, instruDb,
+    // Le niveau de la voix une fois passée par le "niveau d'entrée automatique" (que Magie allume)
+    voixApresNiveau: voixDb + niveauVoix(brut).gainDb,
   };
 }
 
@@ -266,7 +312,7 @@ export function reglagesMagie(r) {
 
   // 7. Volume de la piste : la voix un peu au-dessus de l'instru (sinon niveau standard)
   const cible = r.instruDb != null ? borner(r.instruDb + 2, -24, -10) : -16;
-  const volume = Math.round(borner(dbVersGain(cible - r.voixDb), 0.4, 1.5) * 100) / 100;
+  const volume = Math.round(borner(dbVersGain(cible - (r.voixApresNiveau ?? r.voixDb)), 0.3, 1.5) * 100) / 100;
   explications.push(`voix calée sur l'instru (volume ${Math.round(volume * 100)} %)`);
 
   return { effets, autotune, volume, explications };
@@ -292,12 +338,31 @@ export async function lancerMagie() {
     // On garde le réglage "direct" (autotune dans le casque) choisi par l'utilisateur
     x.autotune = { ...autotune, direct: x.autotune?.direct ?? true };
     x.volume = volume;
+    x.niveauAuto = true; // la prise est ramenée au niveau standard avant les effets
     p.master.mastering = true; // mastering automatique du morceau
   });
+
+  // Calage à l'oreille sur l'instru (si c'est la seule piste de voix : sinon Magie du morceau s'en charge)
+  const voixDuProjet = etat.projet.pistes.filter((p) => !p.muet && priseActive(p)?.clips?.length);
+  if (voixDuProjet.length === 1 && voixDuProjet[0].id === piste.id) {
+    try {
+      const c = await calerSurInstru(piste, [piste.id], rapport.chant ? VOIX_SUR_INSTRU.chant : VOIX_SUR_INSTRU.rap);
+      const v = etat.projet.pistes.find((p) => p.id === piste.id)?.volume;
+      if (c != null && v != null) explications[explications.length - 1] = `voix calée à l'oreille sur l'instru (volume ${Math.round(v * 100)} %)`;
+    } catch (erreur) {
+      console.warn('Calage de la voix impossible :', erreur);
+    }
+  }
 
   const avertissements = [];
   if (rapport.saturee) avertissements.push('⚠️ ta voix sature (trop forte à l\'enregistrement) : baisse le niveau du micro et refais une prise, ça se corrige mal après.');
   if (rapport.trop_faible) avertissements.push('⚠️ ta voix est très faible : rapproche-toi du micro ou monte son niveau.');
+  // Le mastering écoute maintenant le mix avec ces réglages
+  try {
+    explications.push((await reglerMastering()).texte);
+  } catch (erreur) {
+    console.warn('Mastering automatique impossible :', erreur);
+  }
   return { resume: explications, avertissements };
 }
 
@@ -467,9 +532,9 @@ export async function lancerMagieMorceau(surProgression = () => {}) {
   const cibleLead = instruDb != null ? borner(instruDb + 2, -24, -10) : -16;
   const ECART = { lead: 0, back: -7, adlib: -5 };
   const volumeGroupe = (piste) => (piste.groupe ? projet.groupes[piste.groupe]?.volume ?? 1 : 1);
-  const volumePour = (piste, cible, min) => Math.round(borner(dbVersGain(cible - rapports.get(piste.id).voixDb) / Math.max(0.05, volumeGroupe(piste)), min, 1.5) * 100) / 100;
+  const volumePour = (piste, cible, min) => Math.round(borner(dbVersGain(cible - (rapports.get(piste.id).voixApresNiveau ?? rapports.get(piste.id).voixDb)) / Math.max(0.05, volumeGroupe(piste)), min, 1.5) * 100) / 100;
   // Backs et ad-libs se calent sur le niveau RÉEL de la voix principale (même si son volume a atteint la limite)
-  const niveauLead = lead ? rapports.get(lead.id).voixDb + versDb(volumePour(lead, cibleLead, 0.4) * volumeGroupe(lead)) : cibleLead;
+  const niveauLead = lead ? (rapports.get(lead.id).voixApresNiveau ?? rapports.get(lead.id).voixDb) + versDb(volumePour(lead, cibleLead, 0.4) * volumeGroupe(lead)) : cibleLead;
 
   // 4. Gauche / droite. Un seul back reste au centre, sous la voix (comme un doublage).
   const parRole = (role) => analysees.filter((p) => roles.get(p.id) === role);
@@ -517,10 +582,34 @@ export async function lancerMagieMorceau(surProgression = () => {}) {
       x.autotune = { ...rg.autotune, direct: x.autotune?.direct ?? true };
       x.volume = rg.volume;
       x.pan = rg.pan;
+      x.niveauAuto = true;
     }
     if (creux && p.instru) p.instru.creux = { actif: true, frequence: creux.frequence, gain: creux.gain };
     p.master.mastering = true;
   });
+  // Calage à l'oreille : la voix principale (et les autres avec elle) juste au-dessus de l'instru
+  if (lead) {
+    try {
+      surProgression(lignes.length, lignes.length, 'Voix calée sur l\'instru…');
+      const c = await calerSurInstru(lead, [...reglages.keys()], rapports.get(lead.id).chant ? VOIX_SUR_INSTRU.chant : VOIX_SUR_INSTRU.rap);
+      if (c != null && Math.abs(c) >= 0.3) {
+        lignes.push(`voix calée à l'oreille sur l'instru (${c > 0 ? '+' : ''}${c.toFixed(1)} dB sur toutes les voix)`);
+        // Les lignes "volume …" donnent maintenant le volume final
+        for (const [i, l] of lignes.entries()) {
+          const piste = etat.projet.pistes.find((p) => l.startsWith(`${p.nom} : `));
+          if (piste) lignes[i] = l.replace(/volume \d+ %/, `volume ${Math.round(piste.volume * 100)} %`);
+        }
+      }
+    } catch (erreur) {
+      console.warn('Calage des voix impossible :', erreur);
+    }
+  }
+  // Le mastering écoute maintenant le mix avec ces réglages
+  try {
+    lignes.push((await reglerMastering((texte, f) => surProgression(lignes.length, lignes.length, texte))).texte);
+  } catch (erreur) {
+    console.warn('Mastering automatique impossible :', erreur);
+  }
 
   return { lignes, avertissements };
 }

@@ -22,6 +22,8 @@ import { obtenirContexte } from './moteur.js';
 import { demanderCalcul } from './traitement.js';
 import { definirFournisseurs } from './sons.js';
 
+// Le calcul se fait PAR SON (bufferId), pas par prise : les morceaux de la « Meilleure prise »
+// (des bouts d'autres prises, voir etat/comp.js) profitent donc des mêmes versions traitées.
 const cache = new Map();     // "pisteId|bufferId" → { empreinte, buffer }
 const voulus = new Map();    // "pisteId|bufferId" → { empreinte, reglages, bufferId, priorite }
 let calculEnCours = null;    // la clé en train d'être calculée
@@ -35,8 +37,13 @@ const attentes = [];         // promesses "attendre que tout soit prêt" (pour l
 export function reglagesTraitement(piste, bufferId, projet = etat.projet) {
   const e = piste.effets;
   const at = piste.autotune;
-  const prise = piste.prises.find((p) => p.bufferId === bufferId);
-  const notesModifiees = prise?.notes?.some((n) => n.modifiee) ? prise.notes : null;
+  // Les notes corrigées à la main pour ce son. Plusieurs prises peuvent utiliser le même son
+  // (la « Meilleure prise » réutilise le son des autres prises, voir etat/comp.js) : on prend
+  // d'abord les corrections de la prise écoutée, sinon celles d'une autre prise de ce son.
+  const avecCorrections = (p) => p.bufferId === bufferId && p.notes?.some((n) => n.modifiee);
+  const prise = piste.prises.find((p) => p.id === piste.priseActive && avecCorrections(p))
+    ?? piste.prises.find(avecCorrections);
+  const notesModifiees = prise ? prise.notes : null;
   const tonalite = { racine: projet.tonalite.racine, mode: projet.tonalite.mode };
   const r = {
     bruit: e.bruit.actif ? e.bruit.valeur : 0,

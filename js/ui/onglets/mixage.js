@@ -23,6 +23,10 @@ import { afficherMessage } from '../messages.js';
 import { montrerEqInstru } from './effets.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { couleurMarqueur } from '../timeline.js';
+import { blocReference } from '../comparaison-reference.js';
+import { activerReference } from '../../audio/reference.js';
+import { regler as reglerMastering, masteringAJour } from '../../audio/mastering.js';
+import { CIBLES_MASTERING, cibleDuProjet } from '../../audio/mastering-reglages.js';
 
 const PARAMETRES = {
   volume: { nom: 'Volume', max: 1.5, defaut: 1, format: (v) => `${Math.round(v * 100)} %` },
@@ -235,14 +239,61 @@ function console_() {
     (actif) => modifier(`Compresseur master ${actif ? 'allumé' : 'éteint'}`, (pp) => { pp.master.compresseur.actif = actif; })));
   comp.dataset.aide = 'Compresseur du morceau entier : "colle" la voix et l\'instru ensemble.';
   tm.appendChild(comp);
-  const mastering = document.createElement('label');
-  mastering.className = 'grand-interrupteur';
-  mastering.style.fontSize = '12px';
-  mastering.dataset.aide = 'Mastering automatique : le morceau sonne plus fort et plus "fini", sans saturer. À allumer avant l\'export.';
-  mastering.append(interrupteur(m.mastering, 'Mastering automatique', (actif) => modifier(`Mastering auto ${actif ? 'allumé' : 'éteint'}`, (pp) => { pp.master.mastering = actif; })), document.createTextNode('Mastering auto'));
-  tm.appendChild(mastering);
+  tm.appendChild(blocMastering(m));
   zone.appendChild(tm);
   return zone;
+}
+
+/* ---------------------------- Mastering ---------------------------- */
+
+/**
+ * Le mastering automatique (audio/mastering.js) : marche / arrêt, le volume
+ * visé (Streaming / Équilibré / Fort) et le bouton qui écoute le mix pour
+ * tout régler. Le résultat s'affiche en dessous (LUFS avant → après).
+ */
+function blocMastering(m) {
+  const bloc = document.createElement('div');
+  bloc.className = 'bloc-mastering';
+  const ligne = document.createElement('label');
+  ligne.className = 'grand-interrupteur';
+  ligne.style.fontSize = '12px';
+  ligne.dataset.aide = 'Mastering automatique : KARTER écoute ton mix, corrige l\'équilibre graves / aigus, le « colle » et le monte au volume choisi, sans jamais saturer. À allumer avant l\'export.';
+  ligne.append(interrupteur(m.mastering, 'Mastering automatique', (actif) => modifier(`Mastering auto ${actif ? 'allumé' : 'éteint'}`, (pp) => { pp.master.mastering = actif; })), document.createTextNode('Mastering auto'));
+  bloc.appendChild(ligne);
+
+  const cible = cibleDuProjet(etat.projet);
+  const choix = puces(Object.entries(CIBLES_MASTERING).map(([valeur, c]) => ({ valeur, texte: c.texte, aide: c.aide })), cible,
+    (valeur) => modifier(`Mastering : volume « ${CIBLES_MASTERING[valeur].texte} »`, (pp) => { pp.master.cible = valeur; pp.master.mastering = true; }));
+  bloc.appendChild(choix);
+
+  const bouton = document.createElement('button');
+  bouton.className = 'btn-secondaire';
+  const aJour = masteringAJour();
+  bouton.textContent = aJour ? 'Réécouter le mix' : 'Régler d\'après mon mix';
+  bouton.dataset.aide = 'KARTER calcule ton morceau, le mesure et règle le mastering (quelques secondes). Il le refait tout seul avant l\'export si le mix a changé.';
+  bouton.addEventListener('click', async () => {
+    bouton.disabled = true;
+    try {
+      const { texte } = await reglerMastering((t, f) => { bouton.textContent = `${t} ${Math.round(f * 100)} %`; });
+      afficherMessage(texte, 'succes', 9000);
+    } catch (erreur) {
+      afficherMessage(erreur.message, 'erreur', 7000);
+    } finally {
+      bouton.disabled = false;
+      bouton.textContent = 'Réécouter le mix';
+    }
+  });
+  bloc.appendChild(bouton);
+
+  const rg = m.reglagesMastering;
+  const etatTexte = document.createElement('p');
+  etatTexte.className = 'texte-aide';
+  etatTexte.style.fontSize = '11px';
+  etatTexte.textContent = !rg
+    ? 'Pas encore réglé : clique sur « Régler d\'après mon mix » (sinon il est fait avant l\'export).'
+    : `${aJour ? 'Réglé' : 'Le mix a changé depuis : il sera réécouté avant l\'export'} · ${rg.lufsAvant.toFixed(1)} → ${rg.lufsApres.toFixed(1)} LUFS`;
+  bloc.appendChild(etatTexte);
+  return bloc;
 }
 
 /* ---------------------------- Mix express ---------------------------- */
@@ -322,6 +373,7 @@ function panneauDroite() {
   bloc.className = 'automation';
   bloc.appendChild(boutonMagieMorceau());
   bloc.appendChild(mixExpress());
+  bloc.appendChild(blocReference()); // Comparer avec un morceau pro (A/B)
 
   // Ducking
   const duck = document.createElement('div');
@@ -484,6 +536,7 @@ function editeurAutomation(canvas) {
 
 export function creerOngletMixage(transport) {
   transportRef = transport;
+  activerReference(transport); // le morceau de référence suit la lecture du projet
   return {
     rendre(conteneur) {
       conteneur.innerHTML = '';

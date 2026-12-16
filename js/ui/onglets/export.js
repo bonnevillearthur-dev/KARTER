@@ -159,7 +159,7 @@ export const ongletExport = {
     aide.className = 'texte-aide';
     aide.style.fontSize = '12px';
     aide.textContent = p.master.mastering
-      ? 'Mastering auto allumé : ton morceau sortira fort et propre.'
+      ? 'Mastering auto allumé : KARTER réécoute ton mix si besoin, puis l\'amène au volume choisi dans Mixage, sans saturer.'
       : 'Conseil : allume le « Mastering auto » dans l\'onglet Mixage pour un son plus fort et plus fini.';
     b2.appendChild(aide);
     grille.appendChild(b2);

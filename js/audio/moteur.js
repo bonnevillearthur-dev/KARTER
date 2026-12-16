@@ -13,11 +13,14 @@
    de l'appli.
    ===================================================================== */
 
+import { preparerEffets } from './effets-pro.js';
+
 // Ces variables sont "privées" au fichier : les autres fichiers passent
 // par les fonctions exportées plus bas.
 let contexte = null;      // l'AudioContext : l'horloge et la table de mixage du navigateur
 let volumeGeneral = null; // le gros fader "master" : tout le son passe par lui
 let analyseur = null;     // sert à mesurer le niveau pour le vumètre de sortie
+let coupureProjet = null; // coupe tout le projet quand on écoute le morceau de référence (reference.js)
 
 /**
  * Renvoie le contexte audio, en le créant au premier appel.
@@ -33,14 +36,21 @@ export function obtenirContexte() {
     contexte = new AudioContext({ latencyHint: 'interactive' });
 
     volumeGeneral = contexte.createGain();
-    volumeGeneral.gain.value = 0.9;
+    // 1 = on entend EXACTEMENT ce que l'export écrira dans le fichier
+    // (avant : 0,9, la lecture était 0,9 dB moins forte que l'export)
+    volumeGeneral.gain.value = 1;
 
     analyseur = contexte.createAnalyser();
     analyseur.fftSize = 1024;
 
-    // Câblage : volume général → analyseur → haut-parleurs
-    volumeGeneral.connect(analyseur);
+    coupureProjet = contexte.createGain();
+
+    // Câblage : volume général → coupure (référence) → analyseur → haut-parleurs
+    volumeGeneral.connect(coupureProjet).connect(analyseur);
     analyseur.connect(contexte.destination);
+
+    // Les effets pro (compresseur, réverb plaque) se chargent tout de suite, en arrière-plan
+    preparerEffets(contexte);
   }
   return contexte;
 }
@@ -61,6 +71,16 @@ export async function reveillerAudio() {
 export function obtenirSortie() {
   obtenirContexte();
   return volumeGeneral;
+}
+
+/**
+ * Le "bouton muet" de tout le projet, utilisé par la comparaison avec un
+ * morceau de référence (reference.js) : 1 = on entend le projet, 0 = coupé.
+ * Séparé du volume général pour que les deux ne se marchent pas dessus.
+ */
+export function obtenirCoupureProjet() {
+  obtenirContexte();
+  return coupureProjet;
 }
 
 /**

@@ -26,6 +26,8 @@ export class Transport {
     this.positionDepart = 0;   // en secondes : la position au moment heureDepart
     this.heureDepart = 0;      // l'heure de l'horloge audio correspondante
     this.sansFin = false;      // pendant un enregistrement, on peut dépasser la fin du projet
+    this.ignorerBoucle = false; // pendant un punch, la zone de boucle sert de zone à refaire : on ne boucle pas
+    this.silencePunch = null;   // pendant un punch : { pisteId, debut, fin } = l'ancienne prise est coupée dans la zone
     this.ecouteurs = {};
     this.surveillance = null;
   }
@@ -127,7 +129,7 @@ export class Transport {
     const { boucle } = etat.projet;
 
     // 1. La boucle : seulement si la tête est DANS la zone de boucle
-    if (boucle.active && boucle.fin - boucle.debut > 0.2 && pos >= boucle.debut - 0.05 && pos < boucle.fin) {
+    if (!this.ignorerBoucle && boucle.active && boucle.fin - boucle.debut > 0.2 && pos >= boucle.debut - 0.05 && pos < boucle.fin) {
       const heureFin = this.heureDepart + (boucle.fin - this.positionDepart);
       if (heureFin - ctx.currentTime < 0.08) {
         // On programme le retour au début de la boucle pile à l'heure de la fin

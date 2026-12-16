@@ -629,3 +629,59 @@ kbd {
 .catalogue-description { font-size: 12px; color: var(--texte-doux); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .modal.modal-plugin { width: auto; max-width: 95vw; min-width: min(460px, 100%); }
 .plugin-interface { overflow: auto; max-height: 70vh; color: var(--texte-doux); }
+
+/* ---------- Comparer avec un morceau pro (onglet Mixage) ---------- */
+.bloc-reference { gap: 8px; }
+.ref-ligne { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ref-ligne .btn-secondaire { height: 28px; padding: 0 10px; font-size: 12px; }
+.ref-nom { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-explication { margin: 0; line-height: 1.45; }
+.ref-volumes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ref-volumes > .ref-explication, .ref-volumes > label, .ref-volumes > button { grid-column: 1 / -1; }
+.ref-volumes > button { justify-self: start; height: 28px; font-size: 12px; }
+.ref-volume { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--ligne-2); }
+.ref-volume strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.ref-a-refaire { border-color: var(--jaune) !important; color: var(--jaune); }
+.ref-decalage .puce { padding: 3px 8px; font-size: 11px; }
+.ref-entree { width: 64px; height: 26px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--ligne-2); background: var(--surface); color: var(--texte); }
+.ref-tonal { display: flex; flex-direction: column; gap: 4px; }
+.ref-bande { display: grid; grid-template-columns: 58px 1fr 56px; align-items: center; gap: 6px; font-size: 11px; }
+.ref-bande-nom { color: var(--texte-doux); }
+.ref-ecart { text-align: right; font-variant-numeric: tabular-nums; color: var(--texte-doux); }
+.ref-barres { display: flex; flex-direction: column; gap: 2px; }
+.ref-barre { height: 6px; border-radius: 3px; }
+.ref-barre.mix, .ref-pastille.mix { background: var(--violet); }
+.ref-barre.pro, .ref-pastille.pro { background: var(--bleu); }
+.ref-legende { display: flex; align-items: center; gap: 4px; }
+.ref-pastille { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-left: 6px; }
+
+/* ---------- Meilleure prise (comping) : les prises dépliées sous la piste (ui/pistes.js) ---------- */
+.btn-piste.btn-lanes { flex-shrink: 0; width: 20px; height: 18px; font-size: 10px; }
+.btn-piste.btn-lanes[aria-pressed="true"] { background: var(--violet); border-color: var(--violet); color: #fff; }
+.piste.lane-prise { height: 42px; border-bottom: 1px dashed #221F2D; }
+.lane-entete {
+  position: sticky; left: 0; z-index: 6;
+  flex: 0 0 var(--largeur-entete-piste); min-width: 0; display: flex; align-items: center; gap: 6px;
+  padding: 0 8px 0 20px; background: #15131d; border-right: 1px solid var(--ligne); font-size: 11px; color: var(--texte-doux);
+}
+.lane-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-nom::before { content: '↳ '; color: #5b5470; }
+.lane-entete.active .lane-nom { color: var(--texte); font-weight: 600; }
+.lane-ecouter {
+  height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--ligne-2);
+  background: var(--surface-2); color: var(--texte); font-size: 10px; flex-shrink: 0;
+}
+.lane-ecouter:disabled { opacity: 0.5; }
+.lane-zone { cursor: crosshair; background-color: #0e0d14; }
+.clip.clip-lane { pointer-events: none; top: 3px; bottom: 3px; opacity: 0.5; }
+.lane-utilise { position: absolute; top: 2px; bottom: 2px; border: 2px solid; border-radius: 5px; background: rgba(255, 255, 255, 0.07); pointer-events: none; z-index: 1; }
+.lane-apercu { position: absolute; top: 0; bottom: 0; background: rgba(124, 58, 237, 0.3); border: 1px solid var(--violet); pointer-events: none; z-index: 2; }
+
+/* ---------- Punch : refaire un passage (audio/punch.js) ---------- */
+#btn-punch .txt-bascule { font-size: 8px; letter-spacing: 0; }
+#btn-punch[aria-pressed="true"] { background: #4a1820; border-color: var(--alerte); color: #FFB4BC; }
+.zone-boucle.punch { background: rgba(255, 92, 106, 0.25); border: 1px solid var(--alerte); }
+.zone-boucle.punch::after {
+  content: 'PUNCH'; position: absolute; left: 4px; top: 3px;
+  font: 700 9px 'Space Grotesk', sans-serif; color: #FFB4BC; letter-spacing: 0.5px;
+}
