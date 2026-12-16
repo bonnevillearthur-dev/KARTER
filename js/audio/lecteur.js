@@ -12,6 +12,7 @@ import { obtenirContexte, obtenirSortie } from './moteur.js';
 import { construireGraphe } from './graphe.js';
 import { sonsDuProjet, projetEcoute } from './sons.js';
 import { publierAnalyseursLecture } from './spectre.js';
+import { rackLecture } from './plugins.js';
 import { etat, surChangement } from '../etat/etat.js';
 import { priseActive } from '../etat/projet.js';
 
@@ -49,7 +50,8 @@ export class Lecteur {
     const p = etat.projet;
     return JSON.stringify([
       p.instru?.bufferId,
-      p.pistes.map((piste) => [piste.id, piste.groupe, priseActive(piste)?.clips]),
+      // (plugins allumés ou non : un plugin qu'on allume doit être câblé dans le graphe)
+      p.pistes.map((piste) => [piste.id, piste.groupe, priseActive(piste)?.clips, (piste.plugins ?? []).some((pl) => pl.actif)]),
       p.automation, p.ducking.actif, this.versionSons, etat.comparaison,
     ]);
   }
@@ -62,7 +64,8 @@ export class Lecteur {
     const position = Math.max(0, t.positionDepart + (heure - t.heureDepart));
 
     const ancien = this.graphe;
-    this.graphe = construireGraphe(ctx, obtenirSortie(), projetEcoute(), sonsDuProjet({ ecoute: true }), { position, heure, analyse: true });
+    this.graphe = construireGraphe(ctx, obtenirSortie(), projetEcoute(), sonsDuProjet({ ecoute: true }),
+      { position, heure, analyse: true, racks: rackLecture });
     publierAnalyseursLecture(this.graphe.analyseurs); // pour voir le son en direct dans l'égaliseur
     this.signature = this.calculerSignature();
     // L'ancien graphe s'arrête pile quand le nouveau démarre : aucun trou

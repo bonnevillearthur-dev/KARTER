@@ -20,6 +20,7 @@ import { obtenirContexte } from './moteur.js';
 import { construireGraphe, TYPES_REVERB, TYPES_ECHO } from './graphe.js';
 import { sonsDuProjet } from './sons.js';
 import { attendreTraitements } from './prises-traitees.js';
+import { memoriserReglages, preparerPluginsHorsLigne } from './plugins.js';
 import { encoderWav, encoderMp3, creerZip, telecharger, nomDeFichier } from './formats.js';
 
 /**
@@ -83,7 +84,11 @@ export async function rendreMix(o) {
   const duree = o.fin - o.debut + (o.queue ?? 0);
   const longueur = Math.max(1, Math.ceil(duree * sr));
   const ctx = new OfflineAudioContext(2, longueur, sr);
+  // Plugins web : on relit leurs réglages actuels, puis on en fait des copies pour ce moteur-ci
+  await memoriserReglages();
+  const racks = await preparerPluginsHorsLigne(ctx, projet, o.pistesSeules ?? null);
   construireGraphe(ctx, ctx.destination, projet, sonsDuProjet(), {
+    racks: (id) => racks.get(id) ?? null,
     position: o.debut, heure: 0, fin: o.fin,
     pistesSeules: o.pistesSeules ?? null,
     avecInstru: o.avecInstru ?? true,

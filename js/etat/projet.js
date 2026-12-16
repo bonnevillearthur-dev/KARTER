@@ -117,6 +117,7 @@ export function nouvellePiste(nom, index = 0) {
     role: 'auto',       // 'auto' (deviné par Magie du morceau), 'lead', 'back' ou 'adlib' : voir ROLES_PISTE
     effets: effetsParDefaut(),
     autotune: autotuneParDefaut(),
+    plugins: [],        // plugins web (WAM) : [{ id, url, nom, editeur, actif, etat }] → voir audio/plugins.js
     prises: [],
     priseActive: null,
   };
@@ -171,6 +172,7 @@ export function completerProjet(projet) {
     for (const [cle, defaut] of Object.entries(effets)) complets[cle] = { ...defaut, ...(piste.effets[cle] ?? {}) };
     piste.effets = complets;
     piste.autotune = { ...autotuneParDefaut(), ...(piste.autotune ?? {}) };
+    if (!Array.isArray(piste.plugins)) piste.plugins = [];
     piste.role ??= piste.groupe === 'backs' ? 'back' : piste.groupe === 'adlibs' ? 'adlib' : 'auto';
   }
   return projet;

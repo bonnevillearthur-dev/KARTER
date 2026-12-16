@@ -30,6 +30,7 @@ import { mesurerBruitEtVoix, reglerNettoyage } from '../../dsp/nettoyage.js';
 import { boutonRond, interrupteur, curseur, puces, reglageDirect } from '../controles.js';
 import { demanderTexte } from '../dialogue.js';
 import { afficherMessage } from '../messages.js';
+import { blocPlugins } from '../plugins-ui.js';
 
 /** La description de chaque carte d'effet. */
 const CARTES = [
@@ -451,6 +452,7 @@ export const ongletEffets = {
       }
     }
     conteneur.appendChild(grille);
+    conteneur.appendChild(blocPlugins(piste));
     const astuce = document.createElement('p');
     astuce.className = 'astuce';
     astuce.style.marginTop = '10px';

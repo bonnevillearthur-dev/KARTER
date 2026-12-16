@@ -24,7 +24,7 @@ export function projetEcoute(projet = etat.projet) {
       if (piste.id !== etat.comparaison) return piste;
       const effets = effetsParDefaut();
       for (const e of Object.values(effets)) e.actif = false;
-      return { ...piste, effets };
+      return { ...piste, effets, plugins: [] }; // "Avant" : sans les plugins non plus
     }),
     automation: projet.automation.filter((a) => a.pisteId !== etat.comparaison || a.parametre === 'volume'),
   };

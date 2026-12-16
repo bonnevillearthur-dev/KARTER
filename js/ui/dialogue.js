@@ -9,7 +9,7 @@
    ===================================================================== */
 
 /** Crée la fenêtre et renvoie ses éléments. */
-function creerFenetre(titre, texte) {
+export function creerFenetre(titre, texte) {
   const fond = document.createElement('div');
   fond.className = 'fond-modal';
   const fenetre = document.createElement('div');

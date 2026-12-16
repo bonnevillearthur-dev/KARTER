@@ -38,6 +38,7 @@ import { creerOngletNotes } from './ui/onglets/notes.js';
 import { creerOngletMixage } from './ui/onglets/mixage.js';
 import { ongletExport, activerChoixPochette } from './ui/onglets/export.js';
 import { activerDucking } from './audio/ducking.js';
+import { activerPlugins } from './audio/plugins.js';
 import { activerSauvegardeAuto, ouvrirDernierProjet, sauvegarderMaintenant } from './etat/sauvegarde.js';
 import { activerProjets, ouvrirProjetExemple } from './ui/projets.js';
 import { lancerTuto, tutoDejaVu } from './ui/tuto.js';
@@ -72,6 +73,7 @@ const panneau = new Panneau({
 activerNavigateur();
 activerProjets(transport);
 activerSauvegardeAuto();
+activerPlugins();
 const montage = actionsMontage(transport);
 const estActif = (id) => $(id).getAttribute('aria-pressed') === 'true';
 const enregistrement = new Enregistrement({

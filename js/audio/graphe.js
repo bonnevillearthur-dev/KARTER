@@ -10,7 +10,7 @@
    Schéma pour UNE piste de voix :
 
    [morceaux de voix] → égaliseur (coupe-bas + 5 bandes) → distorsion/radio
-        → compresseur (4 types) → panoramique → volume → automation ──┬──────────────► groupe ou master
+        → compresseur (4 types) → [plugins web] → panoramique → volume → automation ──┬──────────────► groupe ou master
                                                        ├──► envoi écho ──► [écho de la piste, 5 types] ──┘
                                                        └──► envoi réverb ──► [réverb commune du type choisi]
 
@@ -166,6 +166,7 @@ export function creerChainePiste(ctx) {
     distHumide: ctx.createGain(),
     compresseur: ctx.createDynamicsCompressor(),
     compensation: ctx.createGain(),
+    inserts: ctx.createGain(), // ici se branchent les plugins web (voir plugins.js)
     pan: ctx.createStereoPanner(),
     volume: ctx.createGain(),
     autoVolume: ctx.createGain(),
@@ -203,7 +204,8 @@ export function creerChainePiste(ctx) {
   n.entree.connect(n.coupeBas).connect(n.graves).connect(n.corps).connect(n.mediums).connect(n.presence).connect(n.aigus);
   n.aigus.connect(n.distSec).connect(n.compresseur);
   n.aigus.connect(n.distSaturation).connect(n.distPasseHaut).connect(n.distPasseBas).connect(n.distHumide).connect(n.compresseur);
-  n.compresseur.connect(n.compensation).connect(n.pan).connect(n.volume).connect(n.autoVolume).connect(n.sortie);
+  n.compresseur.connect(n.compensation).connect(n.inserts);
+  n.inserts.connect(n.pan).connect(n.volume).connect(n.autoVolume).connect(n.sortie);
   n.autoVolume.connect(n.envoiReverb).connect(n.autoReverb); // → réverb commune (branchée par brancherBus)
   n.autoVolume.connect(n.envoiEcho).connect(n.autoEcho).connect(n.echoA);
   // Écho : chaque passage dans la boucle est plus doux et plus sombre (filtre passe-bas)
@@ -292,6 +294,15 @@ export function creerChainePiste(ctx) {
     brancherBus(b) { bus = b; },
     /** Le tempo du morceau (pour caler l'écho), à donner avant appliquer(). */
     reglerTempo(nouveauBpm) { bpm = nouveauBpm; },
+    /**
+     * Fait passer la voix par un "rack" de plugins (plugins.js), entre le
+     * compresseur et le panoramique.
+     */
+    brancherRack(rack) {
+      n.inserts.disconnect();
+      n.inserts.connect(rack.entree);
+      rack.sortie.connect(n.pan);
+    },
   };
 }
 
@@ -325,11 +336,14 @@ export function creerBusEffets(ctx, sortie) {
  * @param {object} projet
  * @param {{ instru: AudioBuffer|null, clip: Function, ducking: Float32Array|null }} sons
  * @param {{ position: number, heure: number, fin?: number, pistesSeules?: Set|null,
- *           avecInstru?: boolean, sansMaster?: boolean, analyse?: boolean }} options
+ *           avecInstru?: boolean, sansMaster?: boolean, analyse?: boolean,
+ *           racks?: (pisteId: string) => ({entree, sortie}|null) }} options
+ *   racks : le rack de plugins web de chaque piste (plugins.js)
  *   analyse : ajoute un analyseur de spectre après chaque égaliseur (pour l'écran, en lecture seulement)
  */
 export function construireGraphe(ctx, destination, projet, sons, options) {
-  const { position, heure, fin = Infinity, pistesSeules = null, avecInstru = true, sansMaster = false, analyse = false } = options;
+  const { position, heure, fin = Infinity, pistesSeules = null, avecInstru = true, sansMaster = false, analyse = false, racks = null } = options;
+  const racksBranches = []; // [rack, chaîne] : à débrancher quand ce graphe s'arrête
   const analyseurs = new Map(); // 'instru' ou id de piste → AnalyserNode
   const sources = [];
 
@@ -424,6 +438,9 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
     chaine.sortie.connect(piste.groupe ? groupes[piste.groupe] : m.entree);
     chaine.brancherBus(bus);
     chaines.set(piste.id, chaine);
+    // Plugins web : seulement si la piste en a d'allumés (en écoute "Avant", la piste n'en a pas)
+    const rack = (piste.plugins ?? []).some((pl) => pl.actif) ? racks?.(piste.id) : null;
+    if (rack) { chaine.brancherRack(rack); racksBranches.push([rack, chaine]); }
     if (analyse) { const a = creerAnalyseur(ctx); chaine.noeuds.aigus.connect(a); analyseurs.set(piste.id, a); }
 
     const prise = priseActive(piste);
@@ -536,9 +553,18 @@ export function construireGraphe(ctx, destination, projet, sons, options) {
       for (const src of sources) {
         try { src.stop(Math.max(quand, ctx.currentTime)); } catch { /* déjà arrêtée */ }
       }
+      const dans = Math.max(0, (quand - ctx.currentTime) * 1000);
+      // Les plugins restent en vie pour la lecture suivante (ils sont aussi branchés sur le
+      // nouveau graphe) : on les détache de celui-ci dès l'arrêt, sinon on les entendrait deux fois
+      if (racksBranches.length) {
+        setTimeout(() => {
+          for (const [rack, chaine] of racksBranches) {
+            try { chaine.noeuds.inserts.disconnect(); rack.sortie.disconnect(chaine.noeuds.pan); } catch { /* déjà fait */ }
+          }
+        }, dans);
+      }
       // On débranche le master un peu après l'arrêt pour libérer la mémoire
-      setTimeout(() => { try { m.volume.disconnect(); m.entree.disconnect(); } catch { /* rien */ } },
-        Math.max(0, (quand - ctx.currentTime) * 1000) + 3000);
+      setTimeout(() => { try { m.volume.disconnect(); m.entree.disconnect(); } catch { /* rien */ } }, dans + 3000);
     },
   };
 }
