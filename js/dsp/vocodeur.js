@@ -9,22 +9,38 @@
      - la PORTEUSE : un synthé (des ondes en dents de scie, riches en
        harmoniques). Elle apporte les notes.
 
-   On découpe les deux sons en ~30 bandes de fréquences (des graves aux
+   On découpe les deux sons en bandes de fréquences (des graves aux
    aigus). Pour chaque petite tranche de temps, on mesure l'énergie de
    ta voix dans chaque bande, et on donne cette même énergie à la bande
    correspondante du synthé. Résultat : le synthé "prononce" tes mots.
+
+   CE QUI FAIT UN BON VOCODEUR (et ce qu'on fait ici)
+   - Beaucoup de bandes, qui se chevauchent en douceur : au lieu d'une
+     trentaine de bandes fixes, on mesure la "courbe" de la voix fréquence
+     par fréquence, puis on la lisse (environ 1/10e d'octave dans les
+     aigus : l'équivalent d'un vocodeur à ~40 bandes).
+   - Mais jamais plus fin que l'écart entre deux harmoniques ! Sinon :
+       · les harmoniques de TA voix passent dans le synthé (on entend
+         ta note à travers le robot, ça sonne "faux") ;
+       · les "trous" entre les harmoniques du synthé reçoivent un gain
+         énorme et se remplissent de souffle (son sale, sifflant).
+     Le lissage s'élargit donc selon la note chantée et la note jouée.
+   - Une enveloppe qui monte tout de suite (attaques nettes) et qui
+     redescend vite (~10 ms) : les mots restent nets, sans traîner.
+   - LES CONSONNES ("s", "ch", "t") n'ont pas de note : un synthé ne
+     peut pas les prononcer. Comme les vocodeurs de studio, on laisse
+     passer les AIGUS de ta vraie voix (au-dessus de ~4 kHz) : un peu
+     pendant les voyelles (de l'"air"), complètement pendant les
+     consonnes. Le synthé reçoit aussi du souffle à ces moments-là.
+     C'est ce qui rend les paroles compréhensibles.
 
    QUELLES NOTES JOUE LE SYNTHÉ ?
    Ici, pas besoin de clavier : le synthé suit la note que tu chantes,
    aimantée sur la gamme du morceau (comme un autotune réglé à fond).
      - Robot  : une seule note (deux oscillateurs légèrement désaccordés)
      - Chœur  : la note + deux notes de l'accord en dessous (+ l'octave)
+     - Aigu   : la note + tierce et quinte au-dessus (+ l'octave)
      - Grave  : une et deux octaves plus bas (voix de géant / de monstre)
-
-   LES CONSONNES ("s", "ch", "t")
-   Elles n'ont pas de note. Pour qu'on les comprenne quand même, on
-   ajoute un peu de bruit (souffle) à la porteuse, beaucoup plus quand
-   aucune note n'est détectée.
 
    On travaille avec la FFT (voir fft.js) : tranches de 1024 échantillons
    (~23 ms) qui se chevauchent aux 3/4, comme pour la réduction de bruit.
@@ -104,7 +120,7 @@ export function creerPorteuse(longueur, sr, voulue, pas, reglages, demiTons = 0)
         if (note !== noteTenue) {
           noteTenue = note;
           const notes = notesDuStyle(style, note, racine, mode);
-          // Robot : deux oscillateurs par note, désaccordés de ± 8 centièmes (son plus large)
+          // Deux oscillateurs par note, désaccordés de ± 8 centièmes (son plus large)
           nbOsc = 0;
           for (const [n, v] of notes) {
             for (const desaccord of [-0.08, 0.08]) {
@@ -133,10 +149,30 @@ export function creerPorteuse(longueur, sr, voulue, pas, reglages, demiTons = 0)
       }
     }
     // Un peu de souffle pour les consonnes (beaucoup plus quand il n'y a pas de note)
-    s += hasard() * (0.06 + (1 - voise) * 0.5);
+    s += hasard() * (0.03 + (1 - voise) * 0.4);
     sortie[i] = s;
   }
   return sortie;
+}
+
+/**
+ * Lissage "en triangle" d'un spectre, avec une largeur qui peut changer d'une fréquence à
+ * l'autre (deux passages d'une moyenne glissante = un triangle). Rapide grâce aux sommes cumulées.
+ */
+function lisserSpectre(entree, largeurs, tampon, cumul, sortie) {
+  const n = entree.length;
+  let source = entree;
+  for (let passage = 0; passage < 2; passage++) {
+    const cible = passage === 0 ? tampon : sortie;
+    cumul[0] = 0;
+    for (let k = 0; k < n; k++) cumul[k + 1] = cumul[k] + source[k];
+    for (let k = 0; k < n; k++) {
+      const w = largeurs[k];
+      const a = Math.max(0, k - w), b = Math.min(n - 1, k + w);
+      cible[k] = (cumul[b + 1] - cumul[a]) / (b - a + 1);
+    }
+    source = tampon;
+  }
 }
 
 /**
@@ -156,40 +192,30 @@ export function vocoder(voix, sr, voulue, pas, reglages, demiTons = 0) {
   const moitie = N / 2 + 1;
   const fenetre = fenetreHann(N);
   const porteuse = creerPorteuse(voix.length, sr, voulue, pas, reglages, demiTons);
+  const { style = 'robot', racine = 0, mode = 'mineur' } = reglages;
+  const hzParBin = sr / N;
 
-  // Les bandes : réparties "en échelle logarithmique" (comme l'oreille) de 90 Hz à 12 kHz
-  const NB_BANDES = 30;
-  const fMin = 90, fMax = Math.min(12000, sr * 0.45);
-  const centres = [];
-  for (let b = 0; b < NB_BANDES; b++) centres.push(fMin * Math.pow(fMax / fMin, b / (NB_BANDES - 1)));
-  const binDe = (f) => (f * N) / sr;
-  // Chaque fréquence (bin) appartient à une bande (la plus proche en échelle log)
-  const bandeDuBin = new Int16Array(moitie);
+  const fMin = 90;                                  // sous ~60 Hz : rien (grondements)
+  const binBas = Math.floor((fMin * 0.7) / hzParBin);
+  // Passage des aigus de la vraie voix (consonnes) : de 0 à 1 entre 3,5 et 7 kHz
+  const aigus = new Float64Array(moitie);
   for (let k = 0; k < moitie; k++) {
-    const f = Math.max(1, (k * sr) / N);
-    let meilleure = 0;
-    for (let b = 1; b < NB_BANDES; b++) {
-      if (Math.abs(Math.log(f / centres[b])) < Math.abs(Math.log(f / centres[meilleure]))) meilleure = b;
-    }
-    bandeDuBin[k] = meilleure;
-  }
-  // Pour adoucir le passage d'une bande à l'autre, on interpole le gain entre les centres
-  const positionBande = new Float32Array(moitie); // ex. 3,4 = entre la bande 3 et la 4
-  for (let k = 0; k < moitie; k++) {
-    const f = Math.max(fMin, Math.min(fMax, (k * sr) / N));
-    positionBande[k] = (Math.log(f / fMin) / Math.log(fMax / fMin)) * (NB_BANDES - 1);
+    const t = Math.max(0, Math.min(1, ((k * hzParBin) - 3500) / 3500));
+    aigus[k] = t * t * (3 - 2 * t);
   }
 
   const reM = new Float64Array(N), imM = new Float64Array(N);
   const reP = new Float64Array(N), imP = new Float64Array(N);
-  const energieVoix = new Float64Array(NB_BANDES);
-  const energiePorteuse = new Float64Array(NB_BANDES);
-  const enveloppe = new Float64Array(NB_BANDES);   // énergie de la voix, lissée dans le temps
-  const gains = new Float64Array(NB_BANDES);
+  const pVoix = new Float64Array(moitie), pPorteuse = new Float64Array(moitie);
+  const envVoix = new Float64Array(moitie), envPorteuse = new Float64Array(moitie);
+  const enveloppe = new Float64Array(moitie);       // courbe de la voix, lissée dans le temps
+  const largeurs = new Int32Array(moitie);
+  const tampon = new Float64Array(moitie), cumul = new Float64Array(moitie + 1);
   const sortie = new Float32Array(voix.length);
   const nbTranches = Math.ceil((voix.length + N) / saut);
-  const relache = 0.55;                             // l'enveloppe redescend en ~15 ms
-  const bandeBasse = Math.floor(binDe(fMin * 0.7));
+  const relache = Math.exp(-saut / (0.009 * sr));   // l'enveloppe redescend en ~10 ms (la tranche de 23 ms lisse déjà)
+  let sansNote = 1;                                 // 1 = consonne / souffle, 0 = voyelle chantée (lissé)
+  let derniereNote = 0;
 
   for (let t = 0; t < nbTranches; t++) {
     const debut = t * saut - N;
@@ -202,33 +228,47 @@ export function vocoder(voix, sr, voulue, pas, reglages, demiTons = 0) {
     fft(reM, imM);
     fft(reP, imP);
 
-    // 1. Énergie de chaque bande, pour la voix et pour le synthé
-    energieVoix.fill(0);
-    energiePorteuse.fill(0);
-    for (let k = 1; k < moitie; k++) {
-      const b = bandeDuBin[k];
-      energieVoix[b] += reM[k] * reM[k] + imM[k] * imM[k];
-      energiePorteuse[b] += reP[k] * reP[k] + imP[k] * imP[k];
+    // 1. Quelle note à cet instant (au centre de la tranche) ?
+    const indexNote = Math.max(0, Math.min(voulue.length - 1, Math.round((debut + N / 2) / sr / pas)));
+    const h = voulue[indexNote] || 0;
+    sansNote += ((h > 0 ? 0 : 1) - sansNote) * 0.5;
+    if (h > 0) derniereNote = aimanterGamme(h, racine, mode);
+    // Écart entre harmoniques : celui de la voix (note chantée) et celui du synthé (sa note la plus grave)
+    let ecartHarmoniques = h > 0 ? midiVersHz(h) : 0;
+    if (derniereNote > 0) {
+      const plusGrave = Math.min(...notesDuStyle(style, derniereNote, racine, mode).map(([n]) => n));
+      ecartHarmoniques = Math.max(ecartHarmoniques, midiVersHz(plusGrave + demiTons));
     }
-    // 2. Gain de chaque bande : le synthé prend l'énergie de la voix
-    for (let b = 0; b < NB_BANDES; b++) {
-      const e = energieVoix[b];
-      enveloppe[b] = e > enveloppe[b] ? e : enveloppe[b] * relache + e * (1 - relache);
-      gains[b] = Math.sqrt(enveloppe[b] / (energiePorteuse[b] + 1e-9));
-    }
-    // 3. On applique les gains (interpolés entre les bandes) au spectre du synthé
+    // Largeur du lissage (en "bins" de chaque côté) : au moins un écart d'harmoniques,
+    // et ~1/10e d'octave dans les aigus.
+    const largeurHarm = ecartHarmoniques / hzParBin / 2;
+    for (let k = 0; k < moitie; k++) largeurs[k] = Math.max(1, Math.round(Math.max(largeurHarm, k * 0.035)));
+
+    // 2. Les deux "courbes" (enveloppes spectrales), lissées
     for (let k = 0; k < moitie; k++) {
-      let g;
-      if (k < bandeBasse) g = 0; // sous ~60 Hz : rien (grondements)
-      else {
-        const pos = positionBande[k];
-        const b0 = Math.min(NB_BANDES - 2, Math.floor(pos));
-        const f = pos - b0;
-        g = gains[b0] * (1 - f) + gains[b0 + 1] * f;
-      }
-      reP[k] *= g; imP[k] *= g;
-      if (k > 0 && k < N / 2) { reP[N - k] = reP[k]; imP[N - k] = -imP[k]; }
+      pVoix[k] = reM[k] * reM[k] + imM[k] * imM[k];
+      pPorteuse[k] = reP[k] * reP[k] + imP[k] * imP[k];
     }
+    lisserSpectre(pVoix, largeurs, tampon, cumul, envVoix);
+    lisserSpectre(pPorteuse, largeurs, tampon, cumul, envPorteuse);
+    let moyennePorteuse = 0;
+    for (let k = 0; k < moitie; k++) moyennePorteuse += envPorteuse[k];
+    const plancher = (moyennePorteuse / moitie) * 1e-3 + 1e-12;
+
+    // 3. Gain de chaque fréquence : le synthé prend la courbe de la voix.
+    //    Les aigus de la vraie voix passent en plus (consonnes), en fondu "à puissance constante".
+    const ouverture = 0.3 + 0.7 * sansNote;
+    for (let k = 0; k < moitie; k++) {
+      const e = envVoix[k];
+      enveloppe[k] = e > enveloppe[k] ? e : enveloppe[k] * relache + e * (1 - relache);
+      if (k < binBas) { reP[k] = 0; imP[k] = 0; continue; }
+      const g = Math.sqrt(enveloppe[k] / (envPorteuse[k] + plancher));
+      const angle = aigus[k] * ouverture * (Math.PI / 2);
+      const gSynthe = g * Math.cos(angle), gVoix = Math.sin(angle);
+      reP[k] = reP[k] * gSynthe + reM[k] * gVoix;
+      imP[k] = imP[k] * gSynthe + imM[k] * gVoix;
+    }
+    for (let k = 1; k < N / 2; k++) { reP[N - k] = reP[k]; imP[N - k] = -imP[k]; }
     fft(reP, imP, true);
     for (let i = 0; i < N; i++) {
       const j = debut + i;

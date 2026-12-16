@@ -20,11 +20,20 @@
    Elles sont prioritaires sur l'autotune : on déplace la note entière
    de (cible − moyenne) demi-tons, et le "lissage" réduit le vibrato.
 
+   HYSTÉRÉSIS ET PETITES PAUSES
+   La note visée ne change que si la voix est nettement plus près d'une
+   autre note (pas de "gargouillis" quand on chante pile entre deux
+   notes), et une consonne au milieu d'une phrase ne remet pas la
+   correction à zéro (chaque syllabe reste juste dès son début).
+
    HARMONIES ET DOUBLAGE : voir plus bas.
    ===================================================================== */
 
 import { hzVersMidi, aimanterGamme, decalerDegres } from './gammes.js';
 import { decalerHauteur } from './psola.js';
+
+const HYSTERESIS = 0.2;            // demi-ton : il faut être 0,2 demi-ton plus près d'une autre note pour changer
+const TROU_NOUVELLE_PHRASE = 0.08; // s : une pause plus longue = nouvelle phrase
 
 const lisse = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -79,12 +88,28 @@ export function hauteurVoulue(f0, pas, autotune, notes) {
   const force = autotune ? autotune.intensite / 100 : 0;
   const modifiees = (notes ?? []).filter((n) => n.modifiee);
   const flex = new Flex(autotune?.flex);
-  const versNote = (m) => aimanterGamme(m, autotune.racine, autotune.mode);
+  const aimanter = (m) => aimanterGamme(m, autotune.racine, autotune.mode);
+  // HYSTÉRÉSIS (comme les autotunes du commerce) : on ne change de note visée que si la voix
+  // est NETTEMENT plus près d'une autre note. Sans ça, une voix qui hésite pile entre deux
+  // notes (ou un vibrato large) fait sauter la correction d'une note à l'autre : ça "gargouille".
+  let noteVisee = null;
+  const versNote = (m) => {
+    const proche = aimanter(m);
+    if (noteVisee === null || proche === noteVisee) return (noteVisee = proche);
+    if (Math.abs(m - noteVisee) - Math.abs(m - proche) > HYSTERESIS || Math.abs(m - noteVisee) > 1.5) noteVisee = proche;
+    return noteVisee;
+  };
   let correction = 0;
   let indexNote = 0;
+  let trou = Infinity; // durée sans note juste avant (s)
 
   for (let i = 0; i < f0.length; i++) {
-    if (f0[i] <= 0) { correction = 0; flex.reinitialiser(); continue; } // nouvelle phrase : on repart de zéro
+    if (f0[i] <= 0) { trou += pas; continue; }
+    // Après une vraie pause (plus de 80 ms) : nouvelle phrase, on repart de zéro.
+    // Une consonne au milieu d'un mot ("chan-ter") ne remet PAS la correction à zéro :
+    // sinon chaque syllabe recommencerait faux puis glisserait vers la note.
+    if (trou > TROU_NOUVELLE_PHRASE) { correction = 0; flex.reinitialiser(); noteVisee = null; }
+    trou = 0;
     const midi = hzVersMidi(f0[i]);
     const t = i * pas;
 
@@ -101,7 +126,7 @@ export function hauteurVoulue(f0, pas, autotune, notes) {
 
     // 2. Sinon, autotune automatique (s'il est allumé)
     if (autotune) {
-      const voulue = (versNote(midi) - midi) * flex.poids(midi, pas, versNote);
+      const voulue = (versNote(midi) - midi) * flex.poids(midi, pas, aimanter);
       correction += (voulue - correction) * alpha;
       sortie[i] = midi + correction * force;
     } else {
@@ -149,7 +174,8 @@ export function creerHarmonies(signal, sr, f0, pas, voulue, reglages, demiTons =
       const decalage = fixe ?? (decalerDegres(Math.round(voulue[i]), degres, reglages.racine, reglages.mode) - aimanterGamme(voulue[i], reglages.racine, reglages.mode));
       hauteurHarmonie[i] = voulue[i] + decalage;
     }
-    const voix = decalerHauteur(signal, sr, f0, pas, ratiosDepuis(f0, hauteurHarmonie, demiTons));
+    // Consonnes à 30 % : des choristes ne doublent pas les "s" aussi fort que le chanteur
+    const voix = decalerHauteur(signal, sr, f0, pas, ratiosDepuis(f0, hauteurHarmonie, demiTons), { consonnes: 0.3 });
     resultat.push({ voix, pan });
   }
   return resultat;
@@ -179,7 +205,8 @@ export function creerDoublage(signal, sr, f0, pas, voulue, demiTons = 0) {
       valeur = Math.max(-0.12, Math.min(0.12, valeur + vitesse));
       desaccord[i] = voulue[i] > 0 ? voulue[i] + (c === 0 ? valeur : -valeur) : 0;
     }
-    const decalee = decalerHauteur(signal, sr, f0, pas, ratiosDepuis(f0, desaccord, demiTons));
+    // Consonnes à moitié : sinon les "s" et les "t" doublés claquent deux fois
+    const decalee = decalerHauteur(signal, sr, f0, pas, ratiosDepuis(f0, desaccord, demiTons), { consonnes: 0.5 });
 
     // Retard variable (15 à 30 ms), lu avec interpolation pour rester fluide
     const copie = new Float32Array(signal.length);
